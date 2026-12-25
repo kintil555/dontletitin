@@ -37,6 +37,10 @@ camera.add(glow);
 const uv = new THREE.SpotLight(0x7a2bff, 0, 40, .5, .4, 1);
 uv.position.set(.5, -.5, 0); uv.target.position.set(0, 0, -10);
 camera.add(uv, uv.target);
+// Lampu inframerah CCTV: redup, hanya menyala saat melihat kamera (intensitas 0 supaya shader tidak dikompilasi ulang).
+const irLight = new THREE.SpotLight(0xffffff, 0, 60, 1, .9, 1);
+irLight.target.position.set(0, 0, -10);
+camera.add(irLight, irLight.target);
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const load = n => loader.loadAsync(`assets/${n}.glb`);
@@ -324,7 +328,8 @@ function interact() {
 function setCam(i) {
   cam = i;
   doorSys.release();
-  document.body.classList.toggle('cctv', i >= 0);
+  retro.setIR(i >= 0);
+  irLight.intensity = i >= 0 ? 14 : 0;
   hand.visible = i < 0;
 }
 

@@ -8,10 +8,10 @@ export function createRetro(renderer) {
     type: THREE.HalfFloatType, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter,
   });
   const material = new THREE.ShaderMaterial({
-    uniforms: { map: { value: target.texture }, levels: { value: 12 }, curve: { value: new THREE.Vector2(.045, .07) } },
+    uniforms: { map: { value: target.texture }, levels: { value: 12 }, curve: { value: new THREE.Vector2(.045, .07) }, ir: { value: 0 }, time: { value: 0 } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
     fragmentShader: `
-      uniform sampler2D map; uniform float levels; uniform vec2 curve; varying vec2 vUv;
+      uniform sampler2D map; uniform float levels; uniform vec2 curve; uniform float ir, time; varying vec2 vUv;
       float bayer2(vec2 p) { p = floor(p); return fract(p.x / 2. + p.y * p.y * .75); }
       float bayer4(vec2 p) { return bayer2(.5 * p) * .25 + bayer2(p); }
       void main() {
@@ -27,6 +27,12 @@ export function createRetro(renderer) {
         c *= mix(vec3(.9, .98, 1.12), vec3(1.06, 1., .92), smoothstep(.05, .6, l)); // bayangan dingin, terang hangat
         vec2 d = uv - .5;
         c *= 1. - smoothstep(.1, .6, dot(d, d)) * .65;                 // vignette
+        if (ir > 0.) { // CCTV inframerah: hampir monokrom, bayangan sedikit terangkat, bintik sensor halus
+          float m = dot(c, vec3(.299, .587, .114));
+          m = pow(max(m, 0.), .85) * 1.08 + .012;
+          m += (fract(sin(dot(gl_FragCoord.xy + fract(time) * 91.7, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .045;
+          c = mix(c, m * vec3(.95, 1.02, .97), .88);
+        }
         // Posterize seperti whoisthat-: kurva .7 memberi bayangan lebih banyak tingkat, dither tipis.
         c = pow(max(c, 0.), vec3(.7));
         c = floor(c * levels + mix(.5, bayer4(gl_FragCoord.xy), .45)) / levels;
@@ -44,7 +50,9 @@ export function createRetro(renderer) {
       target.setSize(w, HEIGHT);
       Object.assign(renderer.domElement.style, { width: `${width}px`, height: `${height}px` });
     },
+    setIR(on) { material.uniforms.ir.value = on ? 1 : 0; },
     render(scene, camera) {
+      material.uniforms.time.value = performance.now() / 1000;
       renderer.setRenderTarget(target); renderer.render(scene, camera);
       renderer.setRenderTarget(null); renderer.render(screen, flat);
     },
