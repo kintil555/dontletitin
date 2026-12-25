@@ -455,7 +455,7 @@ function updateMotion(dt) {
   bobAmp = THREE.MathUtils.damp(bobAmp, Math.min(1.3, speed / 9), 8, dt);
   const turn = Math.atan2(Math.sin(yaw - lastYaw), Math.cos(yaw - lastYaw));
   lastYaw = yaw;
-  const lean = walking ? -strafe * .03 + THREE.MathUtils.clamp(dt ? turn / dt * .008 : 0, -.025, .025) : 0;
+  const lean = walking ? -strafe * .01 + THREE.MathUtils.clamp(dt ? turn / dt * .003 : 0, -.008, .008) : 0;
   tilt = THREE.MathUtils.damp(tilt, lean, 7, dt);
   const side = Math.cos(bobPhase) * bobAmp, up = Math.abs(Math.sin(bobPhase)) * bobAmp;
   hand.position.set(handRest.x + side * .025, handRest.y + up * .03, handRest.z);
@@ -551,7 +551,7 @@ renderer.setAnimationLoop(t => {
       height += heightVel * dt;
     }
     camera.position.y = (vent ? vent.y : hiding ? hiding.height : height) + eyeY;
-    const side = Math.cos(bobPhase) * bobAmp * .12;
+    const side = Math.cos(bobPhase) * bobAmp * .08;
     if (shake > .01 && !paused) {
       shake *= Math.exp(-6 * dt);
       camera.position.x += (Math.random() - .5) * shake;
@@ -560,14 +560,14 @@ renderer.setAnimationLoop(t => {
     }
     camera.position.x += Math.cos(yaw) * side;
     camera.position.z -= Math.sin(yaw) * side;
-    camera.position.y += (Math.abs(Math.sin(bobPhase)) - .5) * bobAmp * .28;
-    camera.rotation.z += tilt + Math.cos(bobPhase) * bobAmp * .006;
+    camera.position.y += (Math.abs(Math.sin(bobPhase)) - .5) * bobAmp * .2;
+    camera.rotation.z += tilt + Math.cos(bobPhase) * bobAmp * .002;
     const sway = handheld.apply(camera, { dt: paused ? 0 : dt, yaw, pitch, motion: bobAmp, stepPhase: bobPhase, strength: settings.handheld,
       forward: -Math.sin(yaw) * vel.x - Math.cos(yaw) * vel.y, side: Math.cos(yaw) * vel.x - Math.sin(yaw) * vel.y,
       crouched, heightVel: vent || hiding ? 0 : heightVel,
     });
     // Senter ikut tertinggal sedikit saat menoleh, supaya terasa dipegang tangan (posisi dasar diatur updateMotion).
-    if (!paused) { hand.rotation.y = Math.PI / 2 + sway.yaw * 1.5; hand.rotation.z = -sway.pitch * 1.5; }
+    if (!paused) { hand.rotation.y = Math.PI / 2 + sway.handYaw; hand.rotation.z = -sway.handPitch; }
   }
   retro.setEffects(settings.light);
   retro.setLamp(lamp);
