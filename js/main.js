@@ -307,7 +307,8 @@ function interact() {
   if (vent) return;
   const grille = vents.nearest(pos);
   if (grille && crouched) return useVent(grille); // berdiri: interaksi lain tetap jalan
-  const door = doors.find(d => near((d.box[0] + d.box[1]) / 2, (d.box[2] + d.box[3]) / 2, 5));
+  // Di PC pintu hanya lewat klik kiri; E khusus layar sentuh (tidak ada mouse).
+  const door = isTouch && doors.find(d => near((d.box[0] + d.box[1]) / 2, (d.box[2] + d.box[3]) / 2, 5));
   if (door) {
     if (door.broken) return say('Pintunya sudah jebol.');
     if (!door.closed && inDoor(pos.x, pos.z, .8) === door) return say('Menyingkir dulu dari pintu.');

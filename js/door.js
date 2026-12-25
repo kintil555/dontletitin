@@ -43,7 +43,7 @@ export function createDoors(house, { onMove, onShut }) {
       push += (tangent.x * Math.cos(yaw) - tangent.z * Math.sin(yaw)) * dx
             - (tangent.x * Math.sin(yaw) + tangent.z * Math.cos(yaw)) * dy; // dy positif = mouse maju
     },
-    // Untuk tombol E / kontrol sentuh.
+    // Untuk kontrol sentuh.
     toggle(i) { if (leaves[i]) leaves[i].auto = doors[i].angle > MAX / 2 ? 0 : MAX; },
     // walk: 1 maju, -1 mundur. bodies: [posisi, jarak] yang menahan pintu agar tidak menutup.
     update(dt, pos, walk, bodies) {
