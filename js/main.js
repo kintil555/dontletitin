@@ -200,7 +200,7 @@ const look = (dx, dy) => {
 
 function startNight() {
   state = 'night'; enemy.setLevel(LEVELS[settings.diff]); enemy.reset(); enemy.root.visible = true;
-  tv.visible = true; tv.draw(['TUTUP PINTU', 'RAKIT SENTER UV', 'ALIHKAN PERHATIANNYA']);
+  tv.visible = true; tv.draw(['SHUT THE DOORS', 'BUILD A UV LIGHT', 'DISTRACT IT']);
   settings.night = true; save();
   say('Rakit senter UV di meja komputer, lalu periksa CCTV. Tutup semua pintu!', 8);
   lock();
@@ -264,7 +264,7 @@ async function drink() {
   await wait(4000);
   renderer.domElement.style.filter = ''; renderer.domElement.style.transition = '';
   pos.set(33, 8.5, -22); yaw = 0; pitch = -.1;
-  tv.visible = true; tv.draw(['!! PERINGATAN DARURAT !!', 'ANIMATRONIK PSIKOPAT', 'LEPAS DARI PENANGKARAN', 'MILITER']);
+  tv.visible = true; tv.draw(['!! EMERGENCY ALERT !!', 'A PSYCHOTIC ANIMATRONIC', 'HAS ESCAPED FROM', 'MILITARY CONTAINMENT']);
   $('fade').style.opacity = 0;
   await wait(2500);
   document.exitPointerLock?.();
@@ -274,7 +274,7 @@ async function drink() {
     'LANGKAH 2\nSinari dengan sinar UV. Dia akan buta sejenak.',
     'LANGKAH 3\nJika dia sudah masuk, lempar benda untuk mengalihkan perhatiannya.',
   ]);
-  tv.draw(['TUTUP PINTU', 'GUNAKAN SINAR UV', 'ALIHKAN PERHATIANNYA']);
+  tv.draw(['SHUT THE DOORS', 'USE UV LIGHT', 'DISTRACT IT']);
   startNight();
 }
 
