@@ -3,7 +3,7 @@
 ## Sudah ada
 Prolog, animasi bangun & minum, TV peringatan, tabrakan, 4 pintu, 6 CCTV, AI animatronik (animasi idle/jalan/lari),
 senter UV, lempar benda, sembunyi (kasur/lemari), listrik & sekring, jeda + pengaturan, tingkat kesulitan,
-lanjutkan malam, kontrol HP, efek scanline, suara latar sintetis & posisional.
+lanjutkan malam, kontrol HP, efek scanline, gaya PS1, rumah gelap, jongkok + ventilasi, suara latar sintetis & posisional.
 
 ## Perlu dicek di perangkat nyata
 - [ ] FPS
@@ -12,6 +12,6 @@ lanjutkan malam, kontrol HP, efek scanline, suara latar sintetis & posisional.
 - [ ] Arah ayun pintu (nilai `1.7` di `js/main.js`)
 
 ## Belum dibuat
-- [ ] Gaya penuh whoisthat-: `fx.js`, `retro.js`, bingkai dialog `frame.png`, lightmap
-- [ ] Vent, foto/kardus
+- [ ] Gaya penuh whoisthat-: `fx.js`, bingkai dialog `frame.png`, lightmap
+- [ ] Foto/kardus
 - [ ] Model botol dan benda lempar (masih bentuk sederhana)

@@ -48,3 +48,14 @@ export function path(from, to) {
   for (let n = best; n !== start; n = prev.get(n)) out.push({ x: x0 + (n % W + .5) * s, z: z0 + ((n / W | 0) + .5) * s });
   return out.reverse();
 }
+
+// Jalur lurus yang cukup lebar untuk animatronik (tidak melewati dinding atau pintu tertutup).
+export function walkable(a, b) {
+  const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (s / 2));
+  for (let i = 1; i <= n; i++) {
+    const x = a.x + (b.x - a.x) * i / n, z = a.z + (b.z - a.z) * i / n;
+    if (inDoor(x, z, 1.2)?.closed) return false;
+    for (const dx of [-s, 0, s]) for (const dz of [-s, 0, s]) if (wall(x + dx, z + dz)) return false;
+  }
+  return true;
+}

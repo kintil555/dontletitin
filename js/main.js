@@ -4,24 +4,33 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { free, sight, doors, inDoor } from './world.js';
 import { createEnemy } from './enemy.js';
 import { settings, save, LEVELS, initAmbience, initTouch, initMenu, isTouch } from './extra.js';
+import { createRetro, ps1 } from './retro.js';
+import { createVents, VENTS } from './vent.js';
 
 const $ = id => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer();
-renderer.setPixelRatio(.6);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.BasicShadowMap;
+const retro = createRetro(renderer);
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, 1, .2, 250);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
-const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+const resize = () => { retro.resize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
 addEventListener('resize', resize); resize();
 
-const ambient = new THREE.HemisphereLight(0x5a6c99, 0x140e0a, .35);
+// Rumah gelap: hanya lampu ruang komputer yang menyala.
+const ambient = new THREE.HemisphereLight(0x3a4668, 0x0a0806, .1);
 scene.add(ambient);
-const lamps = [[11, 11.5], [43.8, 11.5], [-12.7, 11.5], [0, -20.5], [38, -20.5], [76, -20]].map(([x, z]) => {
-  const l = new THREE.PointLight(0xffc880, 45, 45, 1.2);
-  l.position.set(x, 14, z); scene.add(l); return l;
-});
+const lamp = new THREE.PointLight(0xffc880, 60, 36, 1.2);
+lamp.position.set(43.8, 12, 11.5);
+lamp.castShadow = true; lamp.shadow.mapSize.set(512, 512); lamp.shadow.bias = -.004;
+lamp.shadow.autoUpdate = false; lamp.shadow.needsUpdate = true; // bayangan dihitung hanya saat pintu bergerak
+scene.add(lamp);
+// Cahaya redup di sekitar pemain supaya tetap bisa berjalan dalam gelap.
+const glow = new THREE.PointLight(0x7f8fb5, 5, 16, 1);
+camera.add(glow);
 const uv = new THREE.SpotLight(0x7a2bff, 0, 40, .5, .4, 1);
 uv.position.set(.5, -.5, 0); uv.target.position.set(0, 0, -10);
 camera.add(uv, uv.target);
@@ -31,6 +40,7 @@ const load = n => loader.loadAsync(`assets/${n}.glb`);
 const [{ scene: house }, { scene: bonnie, animations }, { scene: torch }, { scene: fusebox }] =
   await Promise.all(['rumah', 'bonnie', 'flashlight', 'fusebox'].map(load));
 scene.add(house);
+house.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
 const doorNodes = doors.map(d => house.getObjectByName(d.node)?.children.find(c => /^Door\d*$/.test(c.name)));
 const doorRest = doorNodes.map(n => n?.rotation.y ?? 0);
 
@@ -91,11 +101,14 @@ function sfx(name, dist = 0, at) {
 
 const enemy = createEnemy(scene, bonnie, animations, sfx);
 enemy.root.visible = false;
+const vents = createVents(scene);
+[house, bonnie, torch, fusebox].forEach(ps1);
 
 const keys = new Set();
 const pos = new THREE.Vector3(14, 8.5, 9);
 let yaw = 0, pitch = 0, state = 'menu', cam = -1, flashes = 2, flashT = 0, charge = 0, power = true, clock = 120, subT = 0;
 let paused = false, hiding = null, exposed = false, ammo = 3, flight = null, eyeY = 0, roll = 0;
+let crouched = false, vent = null, height = 8.5, noise = 0;
 const HIDES = [ // [nama, x, z, tinggi kamera, arah pandang]
   ['kolong kasur', 11, 17, 2.2, -Math.PI / 2], ['lemari', 17, 14, 7, Math.PI / 2],
 ];
@@ -197,7 +210,7 @@ async function drink() {
 }
 
 function throwItem() {
-  if (state !== 'night' || cam >= 0 || hiding || flight) return;
+  if (state !== 'night' || cam >= 0 || hiding || vent || flight) return;
   if (!ammo) return say('Tidak ada lagi benda untuk dilempar.');
   ammo--;
   const to = pos.clone();
@@ -216,16 +229,58 @@ function hide() {
   const spot = HIDES.find(([, x, z]) => near(x, z, 4.5));
   if (!spot) return false;
   const [name, x, z, h, look] = spot;
-  exposed = state === 'night' && enemy.sees(pos);
+  exposed = state === 'night' && enemy.sees(pos, crouched);
+  crouched = false;
   hiding = { back: pos.clone(), height: h };
   pos.set(x, 8.5, z); yaw = look; pitch = 0; hand.visible = false;
   say(exposed ? 'Dia melihatmu masuk!' : `Sembunyi di ${name}. [E] keluar.`);
+}
+
+function toggleCrouch() {
+  if (cam >= 0 || hiding || vent || state === 'cutscene') return;
+  crouched = !crouched;
+  say(crouched ? 'Jongkok. Langkahmu senyap.' : 'Berdiri.', 2);
+}
+
+function enterVent(i) {
+  vent = { from: i, to: (i + 1) % VENTS.length, t: 0, idle: 0, noise: 0 };
+  vents.duct.visible = true; hand.visible = false; yaw = pitch = 0;
+  sfx('door_close');
+  say('A/D pilih tujuan · W merangkak · S mundur · E keluar', 6);
+}
+
+function chooseVent(dir) {
+  if (vent.t > 0) return say('Mundur dulu (S) untuk ganti tujuan.', 2);
+  do vent.to = (vent.to + dir + VENTS.length) % VENTS.length; while (vent.to === vent.from);
+}
+
+function exitVent() {
+  if (vent.t > 0 && vent.t < 1) return say('Masih di tengah saluran.', 2);
+  const v = VENTS[vent.t ? vent.to : vent.from];
+  pos.set(v.x, 8.5, v.z); yaw = Math.atan2(v.dx, v.dz); pitch = 0;
+  vent = null; vents.duct.visible = false; hand.visible = true; height = 4.5;
+  sfx('door_open');
+}
+
+function crawl(dt) {
+  const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + stick.y;
+  const before = vent.t;
+  vent.t = THREE.MathUtils.clamp(vent.t + f * dt / 5, 0, 1);
+  const moved = vent.t !== before, exit = VENTS[vent.t > .5 ? vent.to : vent.from];
+  vent.idle = moved ? 0 : vent.idle + dt;
+  if (state !== 'night') return;
+  // Seng berisik: merangkak bisa memancingnya ke kisi terdekat.
+  if (moved && (vent.noise -= dt) <= 0) { vent.noise = 2; enemy.hear(exit, 30); }
+  if (vent.idle > 15) { vent.idle = 0; if (enemy.hear(exit, 999)) say('Dia mencium keberadaanmu di ventilasi…'); }
 }
 
 function interact() {
   if (paused || !playing()) return;
   if (cam >= 0) return setCam(-1);
   if (hiding) return hide();
+  if (vent) return exitVent();
+  const grille = vents.nearest(pos);
+  if (grille >= 0 && crouched) return enterVent(grille); // berdiri: interaksi lain tetap jalan
   const door = doors.find(d => near((d.box[0] + d.box[1]) / 2, (d.box[2] + d.box[3]) / 2, 5));
   if (door) {
     if (door.broken) return say('Pintunya sudah jebol.');
@@ -247,7 +302,7 @@ function setCam(i) {
 }
 
 function flash() {
-  if (paused || !playing() || state !== 'night' || cam >= 0 || hiding || flashT > 0) return;
+  if (paused || !playing() || state !== 'night' || cam >= 0 || hiding || vent || flashT > 0) return;
   if (!flashes) return say('Baterai senter UV habis. Cas di ruang komputer (tahan R).');
   flashes--; flashT = .6;
   const p = enemy.root.position, dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz);
@@ -262,6 +317,11 @@ function press(code, key = '') {
   if (code === 'KeyE') interact();
   if (code === 'KeyF') flash();
   if (code === 'KeyG') throwItem();
+  if (code === 'KeyC') toggleCrouch();
+  if (vent) {
+    if (code === 'KeyA' || code === 'ArrowLeft') chooseVent(-1);
+    if (code === 'KeyD' || code === 'ArrowRight') chooseVent(1);
+  }
   if (cam >= 0) {
     const n = +key;
     if (n >= 1 && n <= CAMS.length) setCam(n - 1);
@@ -281,7 +341,7 @@ async function end(win) {
   if (!win) {
     sfx('jumpscare');
     const p = enemy.root.position;
-    camera.position.copy(pos); camera.lookAt(p.x, 9, p.z); renderer.render(scene, camera);
+    camera.position.set(pos.x, height, pos.z); camera.lookAt(p.x, 9, p.z); retro.render(scene, camera);
     await wait(1800);
   }
   await story([win ? '06.00.\nSuara motor kakak terdengar di depan rumah.\nKamu selamat.' : 'Dia menemukanmu.']);
@@ -297,15 +357,19 @@ function update(dt) {
     a.t = Math.min(1, a.t + dt / a.sec); a.fn(a.t);
     if (a.t === 1) { tweens.splice(i, 1); a.done(); }
   }
-  if (cam < 0 && !hiding && state !== 'cutscene') {
+  if (cam < 0 && !hiding && !vent && state !== 'cutscene') {
     const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + stick.y;
     const r = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + stick.x;
-    const step = (keys.has('ShiftLeft') ? 13 : 9) * dt / Math.max(1, Math.hypot(f, r));
+    const running = keys.has('ShiftLeft') && !crouched;
+    const step = (crouched ? 4.5 : running ? 13 : 9) * dt / Math.max(1, Math.hypot(f, r));
     const x = pos.x + (-Math.sin(yaw) * f + Math.cos(yaw) * r) * step;
     const z = pos.z + (-Math.cos(yaw) * f - Math.sin(yaw) * r) * step;
     if (free(x, pos.z)) pos.x = x;
     if (free(pos.x, z)) pos.z = z;
+    // Lari terdengar oleh animatronik.
+    if (state === 'night' && running && (f || r) && (noise -= dt) <= 0) { noise = .6; enemy.hear(pos, 24); }
   }
+  if (vent) crawl(dt);
   let task = state === 'thirsty' ? 'Haus. Ambil air di dapur (E).' : '';
   if (state === 'night') {
     clock += dt * 240 / 360;
@@ -326,11 +390,14 @@ function update(dt) {
       }
     }
     // Di depan komputer tidak berarti aman: dia tetap bisa melihatmu.
-    if (enemy.update(dt, hiding ? hiding.back : pos, hiding && !exposed)) return end(false);
+    const target = vent ? VENTS[vent.from] : hiding ? hiding.back : pos;
+    if (enemy.update(dt, target, vent || (hiding && !exposed), crouched)) return end(false);
     const hh = String(clock / 60 | 0).padStart(2, '0'), mm = String(clock % 60 | 0).padStart(2, '0');
     task = `${hh}.${mm}   UV: ${flashes}/2   Lempar: ${ammo}${charging ? `   Mengecas ${charge * 25 | 0}%` : ''}\n` +
       (power ? 'Awasi CCTV (E di komputer). Tutup pintu.' : 'LISTRIK MATI. Cari kotak sekring di lorong.');
   }
+  if (vent) task += `\nVENTILASI: ${VENTS[vent.from].name} → ${VENTS[vent.to].name}   ${vent.t * 100 | 0}%`;
+  else if (vents.nearest(pos) >= 0 && state !== 'cutscene') task += crouched ? '\n[E] Masuk ventilasi' : '\n[C] Jongkok untuk masuk ventilasi';
   $('hud').textContent = task;
 }
 
@@ -343,19 +410,23 @@ renderer.setAnimationLoop(t => {
   if (!paused) flashT -= dt;
   ambience?.(power && state !== 'menu', tv.visible ? Math.max(0, 1 - Math.hypot(pos.x - 34, pos.z + 37) / 30) : 0);
   uv.intensity = flashT > 0 ? 900 : 0;
-  lamps.forEach(l => l.visible = power);
-  ambient.intensity = power ? .35 : .12;
+  lamp.intensity = power ? 60 : 0;
+  ambient.intensity = power ? .1 : .06;
   doors.forEach((d, i) => {
+    if (Math.abs(d.angle - (d.closed ? 0 : 1.7)) > .01) lamp.shadow.needsUpdate = true;
     d.angle = THREE.MathUtils.damp(d.angle, d.closed ? 0 : 1.7, 8, dt);
     if (doorNodes[i]) doorNodes[i].rotation.y = doorRest[i] + d.angle;
   });
-  if (cam >= 0) {
+  if (vent) {
+    vents.crawl(camera, vent.t, yaw, pitch);
+  } else if (cam >= 0) {
     const [name, x, z, tx, tz] = CAMS[cam];
     camera.position.set(x, 14, z); camera.lookAt(tx, 3, tz);
     $('hud').textContent += `\nCAM ${cam + 1}: ${name}   [1–6] ganti · [E] keluar`;
   } else {
     camera.position.copy(pos); camera.rotation.set(pitch, yaw, roll);
-    camera.position.y = (hiding ? hiding.height : pos.y) + eyeY;
+    if (!paused) height = THREE.MathUtils.damp(height, crouched ? 4.5 : 8.5, 10, dt);
+    camera.position.y = (hiding ? hiding.height : height) + eyeY;
   }
-  renderer.render(scene, camera);
+  retro.render(scene, camera);
 });
