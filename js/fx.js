@@ -109,7 +109,11 @@ const LIGHT = `${COMMON}
 
 // Perkecil ke 1/4 dengan merata-rata seluruh blok piksel (tanpa ini bloom bergaris) dan batasi silau.
 const BRIGHT = `uniform sampler2D map; uniform vec2 texel; varying vec2 vUv;
-  vec3 tap(float x, float y) { return max(min(texture2D(map, vUv + texel * vec2(x, y)).rgb, 1.5) - .8, 0.); }
+  vec3 tap(float x, float y) {
+    vec3 c = texture2D(map, vUv + texel * vec2(x, y)).rgb;
+    c = vec3(c.r < 64. ? c.r : 0., c.g < 64. ? c.g : 0., c.b < 64. ? c.b : 0.); // buang NaN/tak hingga
+    return max(min(c, 1.5) - .8, 0.);
+  }
   void main() { gl_FragColor = vec4((tap(-1., -1.) + tap(1., -1.) + tap(-1., 1.) + tap(1., 1.)) * .25, 1.); }`;
 
 const BLUR = `uniform sampler2D map; uniform vec2 dir; varying vec2 vUv;

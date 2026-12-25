@@ -58,6 +58,26 @@ house.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
 house.traverse(o => { if (o.material?.name === 'galicho') o.castShadow = false; });
 // Logam licin tanpa environment map memantulkan lampu menjadi putih menyala (keran, gantungan tisu); kasarkan.
 house.traverse(o => { const m = o.material; if (m?.metalness > .3) m.roughness = Math.max(m.roughness, .55); });
+// Tekstur karpet besar hanya seperempat permadani (pusatnya di pojok kiri bawah): cerminkan menjadi empat.
+const rug = house.getObjectByName('Plane014');
+if (rug) {
+  const at = rug.geometry.attributes.position, uvs = new Float32Array(at.count * 2);
+  rug.geometry.computeBoundingBox();
+  const { min, max } = rug.geometry.boundingBox;
+  const across = (value, lo, hi) => (2 * value - lo - hi) / (hi - lo); // -1 .. 1 dari tepi ke tepi
+  for (let i = 0; i < at.count; i++) {
+    uvs[i * 2] = across(at.getZ(i), min.z, max.z);
+    uvs[i * 2 + 1] = 1 + across(at.getX(i), min.x, max.x); // sisi panjang mengikuti tinggi gambar
+  }
+  rug.geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  const map = rug.material.map.clone();
+  map.wrapS = map.wrapT = THREE.MirroredRepeatWrapping;
+  map.offset.set(0, 0); map.repeat.set(1, 1); map.rotation = 0; map.channel = 0;
+  rug.material = new THREE.MeshStandardMaterial({ name: 'galicho', map, roughness: 1, side: THREE.DoubleSide });
+}
+// TV mati: material emisif bawaannya menghasilkan piksel rusak (hitam dikelilingi pendar).
+const tvOff = new THREE.MeshStandardMaterial({ name: 'tv_mati', color: 0x050506, roughness: .6 });
+house.traverse(o => { if (o.material?.name === 'Screen (tv)') o.material = tvOff; });
 // Skala otomatis: sisi terpanjang model = size
 function fit(model, size) {
   const box = new THREE.Box3().setFromObject(model), dim = box.getSize(new THREE.Vector3());
