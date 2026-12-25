@@ -52,13 +52,14 @@ export function createRetro(renderer) {
     },
     setIR(on) { material.uniforms.ir.value = on ? 1 : 0; },
     setEffects(on) { fx.setEnabled(on); },
+    setTorch(light, strength) { fx.setTorch(light, strength); },
     setLamp(lamp) { fx.setLamp(lamp, material.uniforms.ir.value > 0); },
     render(scene, camera) {
       material.uniforms.time.value = performance.now() / 1000;
       const out = fx.render(scene, camera);
       material.uniforms.map.value = out.color;
       material.uniforms.bloom.value = out.bloom;
-      material.uniforms.glow.value = out.bloom ? .35 : 0;
+      material.uniforms.glow.value = out.bloom ? .6 : 0;
       fx.draw(material, null);
     },
   };

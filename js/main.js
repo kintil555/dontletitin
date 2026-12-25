@@ -12,6 +12,7 @@ import { createItems } from './items.js';
 import { createAudio } from './audio.js';
 import { createHandheld } from './handheld.js';
 import { createMonitor } from './monitor.js';
+import { createTV } from './tv.js';
 
 const $ = id => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer();
@@ -101,19 +102,6 @@ const fuse = fit(fusebox, 4); fuse.position.set(FUSE.x, 7, -53.7); fuse.rotation
 uvframe.traverse(o => { if (o.material) { o.material.emissive.set(0x3a1080); o.material.emissiveIntensity = .5; } });
 const frame = fit(uvframe, .9); frame.position.set(28.7, 3.85, 14.3); scene.add(frame);
 
-// Layar TV: peringatan biru
-const tvCanvas = Object.assign(document.createElement('canvas'), { width: 512, height: 288 });
-const tvTex = new THREE.CanvasTexture(tvCanvas); tvTex.colorSpace = THREE.SRGBColorSpace;
-const tv = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 4.95), new THREE.MeshBasicMaterial({ map: tvTex }));
-tv.position.set(33.95, 5.75, -37.1); tv.visible = false; scene.add(tv);
-function drawTV(lines) {
-  const g = tvCanvas.getContext('2d');
-  g.fillStyle = '#000072'; g.fillRect(0, 0, 512, 288);
-  g.fillStyle = '#fff'; g.font = '22px VCR'; g.textAlign = 'center';
-  lines.forEach((t, i) => g.fillText(t, 256, 60 + i * 42));
-  tvTex.needsUpdate = true;
-}
-
 // Botol air untuk adegan minum
 const bottle = new THREE.Group();
 const water = new THREE.Mesh(new THREE.CylinderGeometry(.11, .11, .55, 12), new THREE.MeshStandardMaterial({ color: 0x8fd3ff, transparent: true, opacity: .7, roughness: .2 }));
@@ -161,6 +149,7 @@ const items = createItems(house, scene, {
   },
 });
 const monitor = createMonitor(renderer, scene, house);
+const tv = createTV(house, scene);
 // Vertex goyang hanya untuk animatronik: pada rumah, snapping merusak depth dan membuat poligon berkedip.
 ps1(bonnie);
 
@@ -211,7 +200,7 @@ const look = (dx, dy) => {
 
 function startNight() {
   state = 'night'; enemy.setLevel(LEVELS[settings.diff]); enemy.reset(); enemy.root.visible = true;
-  tv.visible = true; drawTV(['TUTUP PINTU', 'RAKIT SENTER UV', 'ALIHKAN PERHATIANNYA']);
+  tv.visible = true; tv.draw(['TUTUP PINTU', 'RAKIT SENTER UV', 'ALIHKAN PERHATIANNYA']);
   settings.night = true; save();
   say('Rakit senter UV di meja komputer, lalu periksa CCTV. Tutup semua pintu!', 8);
   lock();
@@ -275,7 +264,7 @@ async function drink() {
   await wait(4000);
   renderer.domElement.style.filter = ''; renderer.domElement.style.transition = '';
   pos.set(33, 8.5, -22); yaw = 0; pitch = -.1;
-  tv.visible = true; drawTV(['!! PERINGATAN DARURAT !!', 'ANIMATRONIK PSIKOPAT', 'LEPAS DARI PENANGKARAN', 'MILITER']);
+  tv.visible = true; tv.draw(['!! PERINGATAN DARURAT !!', 'ANIMATRONIK PSIKOPAT', 'LEPAS DARI PENANGKARAN', 'MILITER']);
   $('fade').style.opacity = 0;
   await wait(2500);
   document.exitPointerLock?.();
@@ -285,7 +274,7 @@ async function drink() {
     'LANGKAH 2\nSinari dengan sinar UV. Dia akan buta sejenak.',
     'LANGKAH 3\nJika dia sudah masuk, lempar benda untuk mengalihkan perhatiannya.',
   ]);
-  drawTV(['TUTUP PINTU', 'GUNAKAN SINAR UV', 'ALIHKAN PERHATIANNYA']);
+  tv.draw(['TUTUP PINTU', 'GUNAKAN SINAR UV', 'ALIHKAN PERHATIANNYA']);
   startNight();
 }
 
@@ -448,6 +437,7 @@ function scareDir(from) {
 function jumpscare() {
   if (hiding) { pos.copy(hiding.back); hiding = null; } // diseret keluar dari persembunyian
   hand.visible = false; items.show(false); uv.intensity = beam.intensity = 0;
+  retro.setTorch(beam, 0);
   $('hud').textContent = $('sub').textContent = ''; $('dot').hidden = true;
   const eyePos = new THREE.Vector3(pos.x, 8, pos.z), dir = scareDir(pos);
   sfx('jumpscare', null, { gain: 1.3 });
@@ -619,5 +609,6 @@ renderer.setAnimationLoop(t => {
   }
   retro.setEffects(settings.light);
   retro.setLamp(lamp);
+  retro.setTorch(uv.intensity ? uv : beam, uv.intensity ? .001 : .006);
   retro.render(scene, camera);
 });

@@ -42,6 +42,17 @@ const AO = `${COMMON}
 
 const LIGHT = `${COMMON}
   uniform sampler2D tColor, tAO; uniform mat4 camWorld; uniform vec3 lampPos, roomMin, roomMax; uniform float scatter;
+  uniform vec3 torchPos, torchDir, torchColor;
+  // Berkas senter volumetrik: cicil sepanjang sinar pandang sampai permukaan pertama.
+  float beamVolume(vec3 dir, float far) {
+    float len = min(far, 32.) / 20., t = len * noise4(gl_FragCoord.xy), sum = 0.;
+    for (int i = 0; i < 20; i++, t += len) {
+      vec3 v = dir * t - torchPos;
+      float d = length(v);
+      sum += smoothstep(.9, .97, dot(v / d, torchDir)) * smoothstep(.5, 4., d) / (1. + d * d * .012) * len;
+    }
+    return sum;
+  }
   float blurredAO(float z) {
     float sum = 0., weight = 0.;
     for (int x = -2; x < 2; x++) for (int y = -2; y < 2; y++) {
@@ -104,6 +115,7 @@ const LIGHT = `${COMMON}
     vec3 origin = camWorld[3].xyz, ray = toWorld * p;
     float far = length(ray);
     color += vec3(1., .72, .42) * scatter * volume(origin, ray / far, far);
+    color += torchColor * beamVolume(normalize(p), length(p));
     gl_FragColor = vec4(color, 1.);
   }`;
 
@@ -112,7 +124,7 @@ const BRIGHT = `uniform sampler2D map; uniform vec2 texel; varying vec2 vUv;
   vec3 tap(float x, float y) {
     vec3 c = texture2D(map, vUv + texel * vec2(x, y)).rgb;
     c = vec3(c.r < 64. ? c.r : 0., c.g < 64. ? c.g : 0., c.b < 64. ? c.b : 0.); // buang NaN/tak hingga
-    return max(min(c, 1.5) - .8, 0.);
+    return max(min(c, 2.5) - .6, 0.);
   }
   void main() { gl_FragColor = vec4((tap(-1., -1.) + tap(1., -1.) + tap(-1., 1.) + tap(1., 1.)) * .25, 1.); }`;
 
@@ -136,6 +148,7 @@ export function createFx(renderer) {
   const lightPass = pass(LIGHT, {
     ...shared, tColor: { value: scene.texture }, tAO: { value: ao.texture }, camWorld: { value: new THREE.Matrix4() },
     lampPos: { value: new THREE.Vector3() }, scatter: { value: 0 },
+    torchPos: { value: new THREE.Vector3() }, torchDir: { value: new THREE.Vector3(0, 0, -1) }, torchColor: { value: new THREE.Color(0) },
     roomMin: { value: new THREE.Vector3(ROOM.x0, 0, ROOM.z0) }, roomMax: { value: new THREE.Vector3(ROOM.x1, 16, ROOM.z1) },
   });
   const blurPass = pass(BLUR, { map: { value: null }, dir: { value: new THREE.Vector2() } });
@@ -156,7 +169,14 @@ export function createFx(renderer) {
     // lamp: PointLight ruangan; kekuatan hamburan mengikuti intensitasnya (ikut berkedip/mati).
     setLamp(lamp, ir) {
       lightPass.uniforms.lampPos.value.copy(lamp.position);
-      lightPass.uniforms.scatter.value = ir ? 0 : lamp.intensity * .00045;
+      lightPass.uniforms.scatter.value = ir ? 0 : lamp.intensity * .0007;
+    },
+    // light: senter (anak kamera, jadi posisinya sudah dalam ruang pandang).
+    setTorch(light, strength) {
+      const u = lightPass.uniforms;
+      u.torchPos.value.copy(light.position);
+      u.torchDir.value.copy(light.target.position).sub(light.position).normalize();
+      u.torchColor.value.copy(light.color).multiplyScalar(light.intensity ? strength : 0);
     },
     resize(w, h) {
       scene.setSize(w, h); ao.setSize(w, h); lit.setSize(w, h);
@@ -176,6 +196,8 @@ export function createFx(renderer) {
       draw(brightPass, bloomA);
       blur(bloomA, bloomB, x, 0);
       blur(bloomB, bloomA, 0, y);
+      blur(bloomA, bloomB, x * 2.5, 0); // lintasan kedua lebih lebar: pendar lebih lembut
+      blur(bloomB, bloomA, 0, y * 2.5);
       return { color: lit.texture, bloom: bloomA.texture };
     },
   };
