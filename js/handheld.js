@@ -12,12 +12,13 @@ const layered = (t, seed) => noise(t * .45 + seed) * .65 + noise(t * 1.7 + seed 
 
 export function createHandheld() {
   let time = 0, breath = 0, move = 0, lagYaw = 0, lagPitch = 0, lastYaw = null, lastPitch = 0;
+  let followForward = 0, followSide = 0, low = 0;
   // Menyimpang berlawanan arah toleh, lalu menyusul.
   const lag = (value, delta, dt) => Math.max(-.07, Math.min(.07, value - delta * .35)) * Math.exp(-9 * dt);
 
   return {
     // motion: 0 diam, ~1 jalan, 1.3 lari. strength: pengaturan pemain (0 = mati). dt 0 = beku (jeda).
-    apply(camera, { dt, yaw, pitch, motion, stepPhase, strength }) {
+    apply(camera, { dt, yaw, pitch, motion, stepPhase, strength, forward = 0, side = 0, crouched = false, heightVel = 0 }) {
       if (lastYaw === null) { lastYaw = yaw; lastPitch = pitch; }
       if (dt > 0) {
         move += (motion - move) * (1 - Math.exp(-5 * dt));
@@ -26,10 +27,22 @@ export function createHandheld() {
         lagYaw = lag(lagYaw, Math.atan2(Math.sin(yaw - lastYaw), Math.cos(yaw - lastYaw)), dt);
         lagPitch = lag(lagPitch, pitch - lastPitch, dt);
         lastYaw = yaw; lastPitch = pitch;
+        const follow = 1 - Math.exp(-4 * dt);
+        followForward += (forward - followForward) * follow;
+        followSide += (side - followSide) * follow;
+        low += ((crouched ? 1 : 0) - low) * follow;
       }
-      const amp = (1 + move * 1.3) * strength, inhale = Math.sin(breath);
+      // Posisi jongkok kurang stabil: getaran sedikit lebih besar.
+      const amp = (1 + move * 1.3 + low * .45) * strength, inhale = Math.sin(breath);
       const step = Math.sin(stepPhase * 2) * move * strength; // dua hentakan per siklus langkah
       const sway = { yaw: lagYaw * strength, pitch: lagPitch * strength };
+
+      // Inersia badan: mengangguk saat mengerem/melaju, miring saat berhenti menyamping.
+      camera.rotation.x += (forward - followForward) * .006 * strength;
+      camera.rotation.z += (side - followSide) * .004 * strength;
+      // Jongkok/berdiri: pandangan ikut terayun selama badan bergerak naik-turun.
+      camera.rotation.x += heightVel * .004 * strength;
+      camera.rotation.z += heightVel * .0022 * strength + Math.cos(stepPhase) * low * move * .012 * strength;
 
       // Rotasi dominan (seperti operator kamera sungguhan), posisi hanya sedikit.
       camera.rotation.x += layered(time, 0) * .014 * amp + inhale * .004 * strength + step * .005 + sway.pitch;

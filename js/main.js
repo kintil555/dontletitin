@@ -163,6 +163,8 @@ const pos = new THREE.Vector3(14, 8.5, 9);
 let yaw = 0, pitch = 0, state = 'menu', cam = -1, flashes = 2, flashT = 0, charge = 0, power = true, clock = 120, subT = 0;
 let paused = false, hiding = null, exposed = false, eyeY = 0, roll = 0;
 let crouched = false, vent = null, height = 8.5, noise = 0;
+const vel = new THREE.Vector2(); // kecepatan pemain (x, z), punya momentum
+let heightVel = 0;
 let walk = 0, bobPhase = 0, bobAmp = 0, tilt = 0, strafe = 0, lastYaw = 0;
 const lastPos = pos.clone(), handRest = hand.position.clone();
 const HIDES = [ // [nama, x, z, tinggi kamera, arah pandang]
@@ -476,15 +478,18 @@ function update(dt) {
     const r = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + stick.x;
     const running = keys.has('ShiftLeft') && !crouched;
     const step = (crouched ? 4.5 : running ? 13 : 9) * dt / Math.max(1, Math.hypot(f, r));
-    const x = pos.x + (-Math.sin(yaw) * f + Math.cos(yaw) * r) * step;
-    const z = pos.z + (-Math.cos(yaw) * f - Math.sin(yaw) * r) * step;
-    if (free(x, pos.z)) pos.x = x;
-    if (free(pos.x, z)) pos.z = z;
+    // Kecepatan mengejar target: cepat saat mulai jalan, lebih lambat saat berhenti (meluncur sedikit).
+    const rate = f || r ? 9 : 5, blend = 1 - Math.exp(-rate * dt), top = dt ? step / dt : 0;
+    vel.x += ((-Math.sin(yaw) * f + Math.cos(yaw) * r) * top - vel.x) * blend;
+    vel.y += ((-Math.cos(yaw) * f - Math.sin(yaw) * r) * top - vel.y) * blend;
+    const x = pos.x + vel.x * dt, z = pos.z + vel.y * dt;
+    if (free(x, pos.z)) pos.x = x; else vel.x = 0;
+    if (free(pos.x, z)) pos.z = z; else vel.y = 0;
     strafe = THREE.MathUtils.clamp(r, -1, 1);
     walk = f < -.3 ? -1 : f > .3 ? 1 : 0;
     // Lari terdengar oleh animatronik.
     if (state === 'night' && running && (f || r) && (noise -= dt) <= 0) { noise = .6; enemy.hear(pos, 30, true); }
-  }
+  } else vel.set(0, 0); // sembunyi, ventilasi, CCTV, cutscene: momentum hilang
   updateMotion(dt);
   if (hiding || vent) doorSys.release();
   doorSys.update(dt, pos, walk, enemy.root.visible ? [[pos, .8], [enemy.root.position, 1.2]] : [[pos, .8]]);
@@ -540,7 +545,11 @@ renderer.setAnimationLoop(t => {
     $('hud').textContent += `\nCAM ${cam + 1}: ${name}   [1–6] ganti · [E] keluar`;
   } else {
     camera.position.copy(pos); camera.rotation.set(pitch, yaw, roll);
-    if (!paused) height = THREE.MathUtils.damp(height, crouched ? 4.5 : 8.5, 10, dt);
+    // Pegas: badan turun/naik lalu sedikit membal, tidak berhenti kaku.
+    if (!paused) {
+      heightVel += (((crouched ? 4.5 : 8.5) - height) * 90 - heightVel * 13) * dt;
+      height += heightVel * dt;
+    }
     camera.position.y = (vent ? vent.y : hiding ? hiding.height : height) + eyeY;
     const side = Math.cos(bobPhase) * bobAmp * .12;
     if (shake > .01 && !paused) {
@@ -553,7 +562,10 @@ renderer.setAnimationLoop(t => {
     camera.position.z -= Math.sin(yaw) * side;
     camera.position.y += (Math.abs(Math.sin(bobPhase)) - .5) * bobAmp * .28;
     camera.rotation.z += tilt + Math.cos(bobPhase) * bobAmp * .006;
-    const sway = handheld.apply(camera, { dt: paused ? 0 : dt, yaw, pitch, motion: bobAmp, stepPhase: bobPhase, strength: settings.handheld });
+    const sway = handheld.apply(camera, { dt: paused ? 0 : dt, yaw, pitch, motion: bobAmp, stepPhase: bobPhase, strength: settings.handheld,
+      forward: -Math.sin(yaw) * vel.x - Math.cos(yaw) * vel.y, side: Math.cos(yaw) * vel.x - Math.sin(yaw) * vel.y,
+      crouched, heightVel: vent || hiding ? 0 : heightVel,
+    });
     // Senter ikut tertinggal sedikit saat menoleh, supaya terasa dipegang tangan (posisi dasar diatur updateMotion).
     if (!paused) { hand.rotation.y = Math.PI / 2 + sway.yaw * 1.5; hand.rotation.z = -sway.pitch * 1.5; }
   }
