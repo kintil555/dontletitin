@@ -1,4 +1,6 @@
-<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
 <title>Don’t Let It In</title>
 <style>
 @font-face{font-family:VCR;src:url(assets/vcr.ttf)}
@@ -30,8 +32,28 @@ select,input{font:inherit;color:#eee;background:#111;vertical-align:middle}
 #vhs{position:fixed;inset:0;pointer-events:none;z-index:1;background:repeating-linear-gradient(#0000 0 2px,#0004 2px 3px);box-shadow:inset 0 0 18vmax #000c}
 #blanket{position:fixed;left:-3vw;top:-3vh;width:106vw;height:106vh;pointer-events:none;fill:#000;filter:drop-shadow(0 0 14px #000) drop-shadow(0 0 6px #000);animation:breathe 3.6s ease-in-out infinite}
 @keyframes breathe{50%{transform:translateY(1.2vh)}}
-#touch{position:fixed;inset:0;z-index:1;touch-action:none}
-#touch button{position:absolute;width:64px;height:64px;padding:0;border:1px solid #fff6;border-radius:50%;background:#0006}
+#touch{position:fixed;inset:0;z-index:1;touch-action:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#stickzone,#lookzone{position:absolute;top:0;bottom:0;touch-action:none}
+#stickzone{left:0;width:42%}
+#lookzone{right:0;width:58%}
+#touch button{position:absolute;min-width:64px;height:64px;padding:0 10px;border:1px solid #fff6;border-radius:32px;background:#0008;touch-action:none;font-size:14px}
+#touch button.down{background:#fff4}
+#t-action{right:calc(20px + env(safe-area-inset-right));bottom:28px;min-width:92px!important;height:92px!important;border-radius:46px!important}
+#t-door{right:calc(130px + env(safe-area-inset-right));bottom:42px;min-width:92px!important;height:92px!important;border-radius:46px!important;border-width:2px!important}
+#t-uv{right:calc(20px + env(safe-area-inset-right));bottom:136px}
+#t-light{right:calc(104px + env(safe-area-inset-right));bottom:148px}
+#t-crouch{right:calc(20px + env(safe-area-inset-right));bottom:214px}
+#t-throw,#t-charge{right:calc(236px + env(safe-area-inset-right));bottom:28px}
+#t-prev{left:calc(20px + env(safe-area-inset-left));bottom:28px}
+#t-next{left:calc(100px + env(safe-area-inset-left));bottom:28px}
+#t-pause{right:calc(16px + env(safe-area-inset-right));top:12px;height:44px!important;min-width:44px!important}
+#rotate{z-index:3;display:none}
+@media (pointer:coarse){
+#sub{bottom:auto;top:64px;font-size:14px}
+#hud{font-size:13px;left:calc(16px + env(safe-area-inset-left));right:80px}
+#prompt .key{display:none}
+}
+@media (pointer:coarse) and (orientation:portrait){#rotate{display:flex}}
 button{font:inherit;color:#eee;background:none;border:0;border-bottom:1px solid #fff5;padding:12px 24px;cursor:pointer}
 </style>
 <svg id="blanket" viewBox="0 0 100 100" preserveAspectRatio="none" hidden>
@@ -40,7 +62,7 @@ button{font:inherit;color:#eee;background:none;border:0;border-bottom:1px solid 
 </svg><div id="hud"></div><div id="sub"></div><div id="dot"></div><div id="prompt" hidden><div class="key"><b>[</b><span></span><b>]</b></div><small></small></div><div id="fade"></div>
 <div id="vhs"></div><div id="touch" hidden></div>
 <div id="menu" class="full"><h1>DON’T LET IT IN</h1><button id="start" disabled>Memuat…</button><button id="resume2" hidden>Lanjutkan malam</button>
-<label>Kesulitan <select id="diff"><option value="easy">Mudah</option><option value="normal">Normal</option><option value="hard">Sulit</option></select></label><p>WASD jalan · mouse lihat · tahan klik kiri dorong pintu · E interaksi · F senter / UV (setelah dirakit) · V lampu senter · R cas senter · G ambil/lempar barang · C jongkok (ventilasi) · 1–6 kamera CCTV · P jeda</p><p>⚠ Jumpscare bersuara sangat keras dan berkedip. Atur volume, terutama bila memakai headphone.</p></div>
+<label>Kesulitan <select id="diff"><option value="easy">Mudah</option><option value="normal">Normal</option><option value="hard">Sulit</option></select></label><p id="help">WASD jalan · mouse lihat · tahan klik kiri dorong pintu · E interaksi · F senter / UV (setelah dirakit) · V lampu senter · R cas senter · G ambil/lempar barang · C jongkok (ventilasi) · 1–6 kamera CCTV · P jeda</p><p>⚠ Jumpscare bersuara sangat keras dan berkedip. Atur volume, terutama bila memakai headphone.</p></div>
 <div id="pause" class="full" hidden><h2>JEDA</h2>
 <label>Sensitivitas <input id="sens" type="range" min=".3" max="2.5" step=".1"></label>
 <label>Goyang kamera <input id="handheld" type="range" min="0" max="2" step=".1"></label>
@@ -49,7 +71,8 @@ button{font:inherit;color:#eee;background:none;border:0;border-bottom:1px solid 
 <label>Pencahayaan sinematik <input id="light" type="checkbox"></label>
 <button id="resume">Lanjut</button></div>
 <div id="story" class="full" hidden></div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/","three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.10.1/build/index.module.js"}}</script>
+<div id="rotate" class="full">Putar HP ke posisi mendatar ⟳</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/","nipplejs":"https://cdn.jsdelivr.net/npm/nipplejs@1.0.4/dist/index.mjs","three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.10.1/build/index.module.js"}}</script>
 <script>
 // Tanpa ini, gagal memuat aset/CDN membuat tombol macet di "Memuat…".
 const failed = () => { const b = document.getElementById('start'); if (b.disabled) b.textContent = 'Gagal memuat. Muat ulang halaman.'; };

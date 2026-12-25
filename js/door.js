@@ -25,6 +25,7 @@ export function createDoors(house, { onMove, onShut }) {
 
   return {
     get holding() { return held >= 0; },
+    get held() { return held; },
     release,
     // Hantaman dari luar: daun pintu bergetar.
     hit(i) { const l = leaves[i]; if (l) { l.shake = .45; if (held === i) l.vel += 2; } },
