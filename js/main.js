@@ -612,13 +612,14 @@ async function end(win) {
 async function revive() {
   lock(); // masih dalam klik pemain, jadi kursor boleh dikunci lagi
   const fade = $('fade');
-  Object.assign(fade.style, { background: '#fff', zIndex: 3, opacity: 0, transition: 'opacity 1.8s ease-in' });
-  void fade.offsetWidth; // supaya transisi mulai dari bening
-  fade.style.opacity = 1;
-  await wait(2200);
+  // Layar masih hitam penuh sisa jumpscare: kosongkan dulu tanpa transisi, baru memutih pelan.
+  Object.assign(fade.style, { transition: 'none', opacity: 0, background: '#fff', zIndex: 3 });
+  void fade.offsetWidth;
+  Object.assign(fade.style, { transition: 'opacity 2.5s linear', opacity: 1 });
+  await wait(2800);
   resetNight();
   state = 'cutscene';
-  fade.style.transition = 'opacity 2.5s ease-out';
+  fade.style.transition = 'opacity .3s'; // bangun: putihnya langsung hilang
   fade.style.opacity = 0;
   await wakeUp();
   Object.assign(fade.style, { background: '', zIndex: '', transition: '' });
