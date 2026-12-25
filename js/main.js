@@ -577,8 +577,8 @@ renderer.setAnimationLoop(t => {
     // Kamera langsung mengikuti mouse; hanya senter yang sedikit mendahului ke arah tolehan.
     if (!paused && dt) {
       const turnX = Math.atan2(Math.sin(yaw - prevYaw), Math.cos(yaw - prevYaw)) / dt, turnY = (pitch - prevPitch) / dt;
-      leadYaw = THREE.MathUtils.damp(leadYaw, THREE.MathUtils.clamp(turnX * .05, -.12, .12), 8, dt);
-      leadPitch = THREE.MathUtils.damp(leadPitch, THREE.MathUtils.clamp(turnY * .05, -.09, .09), 8, dt);
+      leadYaw = THREE.MathUtils.damp(leadYaw, THREE.MathUtils.clamp(turnX * .14, -.4, .4), 6, dt);
+      leadPitch = THREE.MathUtils.damp(leadPitch, THREE.MathUtils.clamp(turnY * .14, -.3, .3), 6, dt);
       prevYaw = yaw; prevPitch = pitch;
     }
     for (const light of [beam, uv]) light.target.position.set(.5 - Math.tan(leadYaw) * 10, -.5 + Math.tan(leadPitch) * 10, -10);
