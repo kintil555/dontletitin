@@ -604,7 +604,44 @@ async function end(win) {
   }
   $('hud').textContent = $('sub').textContent = '';
   await story([win ? '06.00.\nSuara motor kakak terdengar di depan rumah.\nKamu selamat.' : 'Dia menemukanmu.']);
-  location.reload();
+  if (win) return location.reload();
+  await revive();
+}
+
+// Kalah: layar memutih, lalu pemain terbangun lagi di kamar. Tanpa memuat ulang.
+async function revive() {
+  lock(); // masih dalam klik pemain, jadi kursor boleh dikunci lagi
+  const fade = $('fade');
+  Object.assign(fade.style, { background: '#fff', zIndex: 3, opacity: 0, transition: 'opacity 1.8s ease-in' });
+  void fade.offsetWidth; // supaya transisi mulai dari bening
+  fade.style.opacity = 1;
+  await wait(2200);
+  resetNight();
+  state = 'cutscene';
+  fade.style.transition = 'opacity 2.5s ease-out';
+  fade.style.opacity = 0;
+  await wakeUp();
+  Object.assign(fade.style, { background: '', zIndex: '', transition: '' });
+  startNight();
+}
+
+// Semua yang berubah selama bermain dikembalikan seperti awal malam.
+function resetNight() {
+  tweens.length = 0; keys.clear(); stick.x = stick.y = 0;
+  doorSys.reset(); items.reset();
+  VENTS.forEach((_, i) => vents.setOpen(i, 0));
+  enemy.reset(); enemy.show(false);
+  pos.set(14, 8.5, 9); lastPos.copy(pos); vel.set(0, 0);
+  yaw = prevYaw = lastYaw = 0; pitch = prevPitch = 1.1; leadYaw = leadPitch = 0;
+  flashes = 2; flashT = charge = noise = subT = shake = sit = 0; flashHit = false;
+  clock = 120; power = true; uvReady = lit = crouched = false; frame.visible = true;
+  cam = -1; hiding = vent = null; setHiding(null);
+  height = 8.5; heightVel = bobPhase = bobAmp = tilt = strafe = walk = 0; eyeY = -5; roll = .5;
+  voice = null; tv.visible = false; bottle.visible = false; hand.visible = true;
+  scareLight.intensity = 0; $('dot').hidden = false; $('hud').textContent = $('sub').textContent = '';
+  lamp.intensity = 80; lamp.shadow.needsUpdate = true;
+  camera.position.set(pos.x, height + eyeY, pos.z); camera.rotation.set(pitch, yaw, roll);
+  renderer.domElement.style.visibility = renderer.domElement.style.filter = '';
 }
 
 // Arah dengan ruang kosong di depan pemain (utamakan arah animatronik), supaya wajahnya tidak tertutup dinding.

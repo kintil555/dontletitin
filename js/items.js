@@ -65,6 +65,17 @@ export function createItems(house, scene, { onImpact }) {
   return {
     get held() { return held; },
     list: items,
+    // Semua barang kembali ke tempat asalnya.
+    reset() {
+      held = null;
+      for (const item of items) {
+        const { group } = item;
+        scene.add(group);
+        group.position.copy(item.home); group.quaternion.identity(); group.scale.setScalar(1); group.visible = true;
+        group.traverse(o => { if (o.isMesh) o.castShadow = true; });
+        item.vel.set(0, 0, 0); item.flying = false; item.hits = item.t = 0;
+      }
+    },
     // Barang yang dibidik dan terjangkau, atau null.
     aim(camera) {
       camera.updateMatrixWorld();

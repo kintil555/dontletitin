@@ -16,7 +16,7 @@ export function createDoors(house, { onMove, onShut }) {
     d.angle = d.closed ? 0 : MAX;
     node.rotation.y = rest + d.angle;
     // tangent = arah gerak daun pintu (saat tertutup) ketika sudut bertambah.
-    return { node, rest, arm, tangent: new THREE.Vector3(arm.z, 0, -arm.x).normalize(), vel: 0, auto: null, shake: 0 };
+    return { node, rest, arm, start: d.angle, startClosed: d.closed, tangent: new THREE.Vector3(arm.z, 0, -arm.x).normalize(), vel: 0, auto: null, shake: 0 };
   });
   const ray = new THREE.Raycaster(), centre = new THREE.Vector2();
   const tangent = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
@@ -27,6 +27,16 @@ export function createDoors(house, { onMove, onShut }) {
     get holding() { return held >= 0; },
     get held() { return held; },
     release,
+    // Kembalikan semua pintu ke keadaan awal malam.
+    reset() {
+      release();
+      leaves.forEach((l, i) => {
+        if (!l) return;
+        doors[i].angle = l.start; doors[i].closed = l.startClosed;
+        l.vel = l.shake = 0; l.auto = null;
+        l.node.rotation.y = l.rest + l.start;
+      });
+    },
     // Hantaman dari luar: daun pintu bergetar.
     hit(i) { const l = leaves[i]; if (l) { l.shake = .45; if (held === i) l.vel += 2; } },
     // Terbanting terbuka. Pintu tetap utuh dan bisa ditutup lagi.
