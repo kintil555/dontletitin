@@ -3,7 +3,7 @@ const KEY = 'dontletitin';
 const $ = id => document.getElementById(id);
 export const isTouch = matchMedia('(pointer: coarse)').matches;
 
-export const settings = { sens: 1, handheld: 1, volume: .8, retro: true, light: !isTouch, diff: 'normal', night: false };
+export const settings = { sens: 1, handheld: 1, volume: .8, light: !isTouch, diff: 'normal', night: false };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY))); } catch {}
 export const save = () => { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch {} };
 
@@ -15,16 +15,14 @@ export const LEVELS = {
 
 
 export function initMenu({ onVolume, onResume }) {
-  const vhs = () => { $('vhs').hidden = !settings.retro; };
-  for (const id of ['sens', 'handheld', 'volume', 'retro', 'light', 'diff']) {
+  for (const id of ['sens', 'handheld', 'volume', 'light', 'diff']) {
     const el = $(id), prop = el.type === 'checkbox' ? 'checked' : 'value';
     el[prop] = settings[id];
     el.oninput = () => {
       settings[id] = el.type === 'range' ? +el.value : el[prop];
-      save(); vhs(); onVolume(settings.volume);
+      save(); onVolume(settings.volume);
     };
   }
-  vhs();
   $('resume').onclick = onResume;
 }
 
