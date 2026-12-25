@@ -103,7 +103,7 @@ function sfx(name, dist = 0, at) {
 
 const enemy = createEnemy(scene, bonnie, animations, sfx);
 enemy.root.visible = false;
-const vents = createVents(scene, house);
+const vents = createVents(house);
 await Promise.all([house, bonnie, torch, fusebox].map(m => retroTextures(m).catch(e => console.warn('Tekstur retro dilewati:', e))));
 [house, bonnie, torch, fusebox].forEach(ps1);
 

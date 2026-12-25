@@ -1,44 +1,29 @@
-// Ventilasi tembus dinding: sepasang kisi di dua ruangan yang bersebelahan.
+// Ventilasi bawaan rumah.glb (Vent_* dengan penutup VentTutup_*), sepasang di dua sisi dinding.
 import * as THREE from 'three';
 
-// sides = titik berdiri di depan kisi, masing-masing di satu sisi dinding.
+// sides = penutup di rumah.glb dan titik berdiri di depannya.
+const side = (name, node, x, z) => ({ name, node: `VentTutup_${node}`, x, z });
 export const VENTS = [
-  [{ name: 'Kamar', x: 21, z: 19.6 }, { name: 'Ruang Komputer', x: 26.2, z: 19.6 }],
-  [{ name: 'Ruang Keluarga', x: 46, z: -3.2 }, { name: 'Ruang Komputer', x: 46, z: 1.8 }],
-  [{ name: 'Dapur', x: -1.2, z: 11 }, { name: 'Kamar', x: 2, z: 11 }],
+  [side('Kamar', 'Kamar', 21, 20), side('Ruang Komputer', 'Kerja', 26, 20)],
+  [side('Kamar Mandi', 'KamarMandi', 66.8, -4.9), side('Ruang Keluarga', 'KamarMandi_B', 61.8, -4.9)],
+  [side('Dapur', 'Dapur', -21.6, 3.1), side('Luar Rumah', 'Dapur_B', -26.8, 3.1)],
+  [side('Ruang Keluarga', 'Keluarga', -21.6, -4.9), side('Luar Rumah', 'Keluarga_B', -26.8, -4.9)],
 ];
+const Z = new THREE.Vector3(0, 0, 1); // semua ventilasi ada di dinding yang membujur sumbu z
 
-export function createVents(scene, house) {
-  const frame = new THREE.MeshStandardMaterial({ color: 0x8a918d, roughness: .7 });
-  const hole = new THREE.MeshBasicMaterial({ color: 0x020202 });
-  const box = (parent, w, h, d, material, x = 0, y = 0, z = 0) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-    mesh.position.set(x, y, z); parent.add(mesh); return mesh;
-  };
+export function createVents(house) {
   house.updateMatrixWorld(true);
-  const ray = new THREE.Raycaster();
-  const flaps = VENTS.map(sides => sides.map((side, i) => {
-    const other = sides[1 - i];
-    const dir = new THREE.Vector3(other.x - side.x, 0, other.z - side.z), length = dir.length();
-    dir.normalize();
-    // Tempel tepat di permukaan dinding rumah.
-    ray.set(new THREE.Vector3(side.x, 1.7, side.z), dir); ray.far = length;
-    const reach = ray.intersectObject(house, true)[0]?.distance ?? 1.2;
-    const grille = new THREE.Group(), flap = new THREE.Group();
-    grille.position.set(side.x + dir.x * reach, 1.7, side.z + dir.z * reach);
-    grille.rotation.y = Math.atan2(-dir.x, -dir.z); // +z lokal menghadap ke ruangan
-    box(grille, 3.2, 2.6, .06, hole, 0, 0, .04);
-    for (const x of [-1.7, 1.7]) box(grille, .2, 2.9, .2, frame, x, 0, .12);
-    for (const y of [-1.4, 1.4]) box(grille, 3.6, .2, .2, frame, 0, y, .12);
-    flap.position.set(0, 1.3, .25); // engsel di tepi atas
-    for (const y of [-.25, -.75, -1.3, -1.85, -2.35]) box(flap, 3.2, .22, .12, frame, 0, y).rotation.x = .4;
-    for (const x of [-1.55, 0, 1.55]) box(flap, .12, 2.6, .1, frame, x, -1.3);
-    grille.add(flap); scene.add(grille);
-    return flap;
+  const covers = VENTS.map(sides => sides.map((s, i) => {
+    const node = house.getObjectByName(s.node);
+    if (!node) { console.warn('Penutup ventilasi tidak ada:', s.node); return null; }
+    const axis = Z.clone().applyQuaternion(node.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+    // Engsel di tepi atas; terayun ke arah ruangan sisi itu.
+    return { node, axis, rest: node.quaternion.clone(), swing: Math.sign(s.x - sides[1 - i].x) * 1.7 };
   }));
+  const turn = new THREE.Quaternion();
 
   return {
-    // Sisi kisi terdekat: { vent, side } atau null.
+    // Sisi ventilasi terdekat: { vent, side } atau null.
     nearest(p, range = 3.5) {
       for (let vent = 0; vent < VENTS.length; vent++) {
         const side = VENTS[vent].findIndex(s => Math.hypot(p.x - s.x, p.z - s.z) < range);
@@ -47,6 +32,8 @@ export function createVents(scene, house) {
       return null;
     },
     // open = 0 tertutup .. 1 terbuka (kedua sisi).
-    setOpen(vent, open) { for (const flap of flaps[vent]) flap.rotation.x = -1.9 * open; },
+    setOpen(vent, open) {
+      for (const c of covers[vent]) c?.node.quaternion.copy(turn.setFromAxisAngle(c.axis, c.swing * open)).multiply(c.rest);
+    },
   };
 }
