@@ -32,10 +32,14 @@ export function sight(a, b) {
   return true;
 }
 
+const OPEN = Uint8Array.from({ length: W * H }, (_, n) => {
+  const c = n % W, r = n / W | 0;
+  return [-1, 0, 1].every(i => [-1, 0, 1].every(j => grid.rows[r + i]?.[c + j] === '.')) ? 1 : 0;
+});
+
 // BFS; pintu tertutup dianggap bisa dilewati karena animatronik akan mendobraknya.
 export function path(from, to) {
-  const id = (c, r) => r * W + c, open = (c, r) => c >= 0 && r >= 0 && c < W && r < H &&
-    [-1, 0, 1].every(i => [-1, 0, 1].every(j => grid.rows[r + i]?.[c + j] === '.'));
+  const id = (c, r) => r * W + c, open = (c, r) => c >= 0 && r >= 0 && c < W && r < H && OPEN[r * W + c];
   const start = id(col(from.x), row(from.z)), goal = id(col(to.x), row(to.z));
   const prev = new Map([[start, start]]), queue = [start];
   let best = start, bestD = Infinity;

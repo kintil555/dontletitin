@@ -14,6 +14,7 @@ Game horor web (Three.js 0.186). Jalankan: `python3 -m http.server`, lalu buka h
 - `js/retro.js`: gaya PS1 (360p, tone mapping ACES, dither, posterize, vertex goyang pada animatronik, layar cembung)
 - `js/vent.js`: membuka ventilasi bawaan `rumah.glb` dan merangkak tembus dinding
 - `js/fx.js`: ambient occlusion, refleksi SSR, hamburan cahaya lampu, bloom (bisa dimatikan di menu jeda)
+- `js/cull.js`: occlusion culling (occlusion query GPU)
 - `js/light.js`: membatasi lampu ke ruang komputer
 - `js/door.js`: pintu berfisika (tahan klik kiri, dorong dengan mouse, mundur untuk menutup)
 - `js/world.js`: tabrakan, pintu, pathfinding

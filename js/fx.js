@@ -184,8 +184,11 @@ export function createFx(renderer) {
       shared.texel.value.set(1 / w, 1 / h);
     },
     // Mengembalikan tekstur warna akhir dan tekstur bloom.
-    render(world, camera) {
-      renderer.setRenderTarget(scene); renderer.render(world, camera);
+    render(world, camera, culling) {
+      renderer.setRenderTarget(scene);
+      culling?.apply(camera);
+      renderer.render(world, camera);
+      culling?.query(camera); // saat depth adegan masih terikat
       if (!enabled) return { color: scene.texture, bloom: null };
       shared.proj.value.copy(camera.projectionMatrix);
       shared.invProj.value.copy(camera.projectionMatrixInverse);

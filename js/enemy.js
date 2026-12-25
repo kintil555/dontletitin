@@ -25,10 +25,21 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
   const eye = new THREE.SpotLight(0xff2020, 600, 60, .7, .5, 1.2);
   eye.position.set(0, 9.5, 1);
   eye.target.position.set(0, 4, 14);
+  // Bayangan mata: dinding dan pintu menahan cahayanya. Diperbarui ±15 fps.
+  eye.castShadow = true;
+  eye.shadow.mapSize.set(512, 512); eye.shadow.camera.near = .5; eye.shadow.camera.far = 80;
+  eye.shadow.bias = -.001; eye.shadow.normalBias = .25; eye.shadow.autoUpdate = false;
   body.add(model);
+  // Lampu mata tidak ikut disembunyikan: jumlah lampu berubah = semua shader dikompilasi ulang (patah-patah).
   root.add(body, eye, eye.target);
   scene.add(root);
-  model.traverse(o => { o.frustumCulled = false; }); // batas skinned mesh meleset saat lengan terentang
+  model.updateMatrixWorld(true);
+  model.traverse(o => { // batas diperbesar supaya tetap benar saat lengan terentang, frustum culling tetap jalan
+    if (!o.isSkinnedMesh) return;
+    o.computeBoundingSphere(); o.boundingSphere.radius *= 2.5;
+  });
+  let active = false, shadowWait = 0;
+  const light = on => { eye.intensity = on ? 600 : 0; };
   const rig = createRig(model, body);
 
   let level = { speed: 1, range: 60, stun: 6 };
@@ -36,6 +47,7 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
   let mode, route, goal, wait, stun, bash, step, speed, heading, suspicion, repath, lost, checks, clock, frame, twitch, lastSpot, spin, lean;
   let alert, startleCd, swing, hits, struck, jerk, jerkT, scared;
   const headAt = new THREE.Vector3(), aimHead = new THREE.Vector3();
+  const points = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 
   function go(point, next) {
     goal = { x: point.x, z: point.z };
@@ -120,6 +132,17 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
 
   return {
     root, reset,
+    eyeShadow: eye.shadow,
+    get active() { return active; },
+    show(on) { active = on; body.visible = on; light(on); if (on) eye.shadow.needsUpdate = true; },
+    // Titik badan untuk deteksi senter UV: kepala, dada, pinggul, bahu kiri-kanan.
+    parts() {
+      const p = root.position, sx = Math.cos(heading) * 2, sz = -Math.sin(heading) * 2;
+      rig.head.getWorldPosition(points[0]);
+      points[1].set(p.x, 6, p.z); points[2].set(p.x, 3, p.z);
+      points[3].set(p.x + sx, 6.5, p.z + sz); points[4].set(p.x - sx, 6.5, p.z - sz);
+      return points;
+    },
     stun() { alert = 0; body.position.z = 0; stun = level.stun; mode = 'search'; route = []; checks = 2; suspicion = speed = 0; goal = { x: root.position.x, z: root.position.z }; play('idle'); },
     setLevel(next) { level = next; eye.distance = next.range; },
     // true jika pemain di titik itu terlihat sekarang (jongkok lebih sulit dilihat)
@@ -148,7 +171,7 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
       if (!scared) { mixer.stopAllAction(); rig.restore(); anims.idle?.reset().play(); jerkT = 0; }
       scared += dt; clock += dt;
       body.rotation.set(0, 0, 0); body.position.set(0, 0, 0);
-      eye.visible = false;
+      light(false);
       root.rotation.y = Math.atan2(-dir.x, -dir.z);
       rig.restore(); mixer.update(dt); root.updateMatrixWorld(true);
       const [x, y, z] = twitching(dt, .5, .06), open = Math.min(1, scared * 6);
@@ -169,7 +192,8 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
     // true = pemain tertangkap
     update(dt, player, hidden, crouched = false) {
       const p = root.position, dist = Math.hypot(player.x - p.x, player.z - p.z);
-      eye.visible = stun <= 0;
+      light(stun <= 0);
+      if ((shadowWait -= dt) <= 0 && stun <= 0 && dist < 90) { shadowWait = 1 / 15; eye.shadow.needsUpdate = true; }
       clock += dt;
       startleCd -= dt;
       if (stun > 0) {

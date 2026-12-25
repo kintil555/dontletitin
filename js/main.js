@@ -14,6 +14,12 @@ import { createHandheld } from './handheld.js';
 import { createMonitor } from './monitor.js';
 import { createTV } from './tv.js';
 import { createFocus } from './focus.js';
+import { createCulling } from './cull.js';
+import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+
+// Raycast lewat BVH: tanpa ini tiap bidikan memeriksa ratusan ribu segitiga (sumber patah-patah).
+THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const $ = id => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer();
@@ -63,6 +69,13 @@ house.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
 house.traverse(o => { if (o.material?.name === 'galicho') o.castShadow = false; });
 // Logam licin tanpa environment map memantulkan lampu menjadi putih menyala (keran, gantungan tisu); kasarkan.
 house.traverse(o => { const m = o.material; if (m?.metalness > .3) m.roughness = Math.max(m.roughness, .55); });
+// Material transmisi membuat three.js merender adegan dua kali: ganti dengan transparansi biasa.
+house.traverse(o => {
+  const m = o.material;
+  if (m?.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = Math.min(m.opacity, .3); m.depthWrite = false; }
+  // Dinding satu lapis tetap menahan cahaya dari sisi mana pun.
+  if (m) m.shadowSide = THREE.DoubleSide;
+});
 // Tekstur karpet besar hanya seperempat permadani (pusatnya di pojok kiri bawah): cerminkan menjadi empat.
 const rug = house.getObjectByName('Plane014');
 if (rug) {
@@ -108,13 +121,14 @@ const bottle = new THREE.Group();
 const water = new THREE.Mesh(new THREE.CylinderGeometry(.11, .11, .55, 12), new THREE.MeshStandardMaterial({ color: 0x8fd3ff, transparent: true, opacity: .7, roughness: .2 }));
 const cap = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, .1, 12), new THREE.MeshStandardMaterial({ color: 0x2255cc }));
 cap.position.y = .33; bottle.add(water, cap); bottle.visible = false; camera.add(bottle);
-let audio, ambience;
+// Dibuat saat memuat supaya semua suara sudah ter-decode; dibunyikan setelah klik pertama.
+const audio = createAudio(settings.volume);
+let ambience;
 function initAudio() {
-  if (audio) return;
-  audio = createAudio(settings.volume);
-  ambience = initAmbience(audio.ac, audio.master);
+  audio.ac.resume();
+  ambience ??= initAmbience(audio.ac, audio.master);
 }
-const sfx = (name, at, opts) => audio?.play(name, at, opts);
+const sfx = (name, at, opts) => audio.play(name, at, opts);
 
 let shake = 0, scare = null, aimT = 0, voice = null;
 const enemy = createEnemy(scene, bonnie, animations, {
@@ -126,7 +140,7 @@ const enemy = createEnemy(scene, bonnie, animations, {
     shake = Math.max(shake, (burst ? .7 : .4) * Math.max(0, 1 - d / 40)); // getaran terasa kalau dekat
   },
 });
-enemy.root.visible = false;
+enemy.show(false);
 const vents = createVents(house);
 const doorSys = createDoors(house, {
   onMove(d, before, shaking) {
@@ -161,7 +175,7 @@ const hideNodes = ['Ultima Upholstered King Bed', 'Wardrobe Closet'].map(node); 
 const leaves = doors.map(d => node(d.node)?.children.find(c => /^Door\d*$/.test(c.name)));
 const keys = new Set();
 const pos = new THREE.Vector3(14, 8.5, 9);
-let yaw = 0, pitch = 0, state = 'menu', cam = -1, flashes = 2, flashT = 0, charge = 0, power = true, clock = 120, subT = 0;
+let yaw = 0, pitch = 0, state = 'menu', cam = -1, flashes = 2, flashT = 0, flashHit = false, charge = 0, power = true, clock = 120, subT = 0;
 let leadYaw = 0, leadPitch = 0, prevYaw = 0, prevPitch = 0; // senter mendahului arah tolehan
 let uvReady = false, lit = false, sit = 0; // sit: 0 berdiri .. 1 duduk menatap monitor
 let paused = false, hiding = null, exposed = false, eyeY = 0, roll = 0;
@@ -195,7 +209,7 @@ const playing = () => (state === 'thirsty' || state === 'night') && $('story').h
 function setPause(on) {
   if (on && !playing()) return;
   paused = on; keys.clear(); doorSys.release(); $('pause').hidden = !on;
-  if (on) { document.exitPointerLock?.(); ac?.suspend(); } else { ac?.resume(); lock(); }
+  if (on) { document.exitPointerLock?.(); audio.ac.suspend(); } else { audio.ac.resume(); lock(); }
 }
 const look = (dx, dy) => {
   if (cam >= 0 || paused) return;
@@ -205,16 +219,76 @@ const look = (dx, dy) => {
 };
 
 function startNight() {
-  state = 'night'; enemy.setLevel(LEVELS[settings.diff]); enemy.reset(); enemy.root.visible = true;
+  state = 'night'; enemy.setLevel(LEVELS[settings.diff]); enemy.reset(); enemy.show(true);
   tv.visible = true; tv.draw(['SHUT THE DOORS', 'BUILD A UV LIGHT', 'DISTRACT IT']);
   settings.night = true; save();
   say('Rakit senter UV di meja komputer, lalu periksa CCTV. Tutup semua pintu!', 8);
   lock();
 }
 
+const culling = createCulling(renderer, scene, house, [...leaves, ...vents.covers.flat()]);
+// Pass bayangan dijalankan terpisah (kamera buta) supaya occlusion culling tidak menghapus pembuat bayangan.
+const blind = new THREE.PerspectiveCamera(1, 1, .1, .2), tiny = new THREE.WebGLRenderTarget(1, 1);
+blind.position.y = -500;
+function updateShadows() {
+  if (!lamp.shadow.needsUpdate && !enemy.eyeShadow.needsUpdate) return;
+  renderer.setRenderTarget(tiny);
+  renderer.render(scene, blind);
+}
+retro.setCulling(culling);
+
+// Semua pekerjaan berat (BVH, upload tekstur/geometri, kompilasi shader) selesai di layar judul.
+async function warmUp() {
+  $('start').textContent = 'Menyiapkan…';
+  await document.fonts.load('22px VCR').catch(() => {});
+  await audio.ready;
+  const textures = new Set(), meshes = [];
+  scene.traverse(o => {
+    if (!o.isMesh) return;
+    meshes.push(o);
+    for (const m of [].concat(o.material)) for (const v of Object.values(m)) if (v?.isTexture && v.image) textures.add(v);
+  });
+  let slice = performance.now();
+  const breathe = async () => { // beri browser kesempatan menggambar tombol
+    if (performance.now() - slice < 40) return;
+    await new Promise(r => setTimeout(r));
+    slice = performance.now();
+  };
+  for (const { geometry, isSkinnedMesh } of meshes) {
+    if (!isSkinnedMesh && !geometry.boundsTree) geometry.computeBoundsTree({ indirect: true });
+    await breathe();
+  }
+  for (const t of textures) { renderer.initTexture(t); await breathe(); }
+
+  // Gambar sekali dengan semuanya terlihat, termasuk yang baru muncul di tengah permainan.
+  const hidden = [], culled = [];
+  scene.traverse(o => {
+    if (!o.visible) { hidden.push(o); o.visible = true; }
+    if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; }
+  });
+  enemy.show(true);
+  tv.visible = true; tv.draw(['DON\'T LET IT IN']);
+  monitor.show('CAM 1');
+  retro.setCulling(null);
+  await renderer.compileAsync(scene, camera);
+  retro.setOutline([enemy.root, house]); // shader garis tepi (mesh biasa dan skinned)
+  lamp.shadow.needsUpdate = enemy.eyeShadow.needsUpdate = true;
+  retro.render(scene, camera);
+  monitor.update(0, CAMS[0]);
+  retro.setIR(false);
+  retro.render(scene, camera);
+  retro.setOutline([]);
+  monitor.hide(); tv.visible = false; enemy.show(false);
+  for (const o of hidden) o.visible = false;
+  for (const o of culled) o.frustumCulled = true;
+  retro.setCulling(culling);
+  lamp.shadow.needsUpdate = true;
+}
+await warmUp();
+
 $('start').disabled = false; $('start').textContent = 'Mulai';
 $('resume2').hidden = !settings.night;
-initMenu({ onVolume: v => { if (master) master.gain.value = v; }, onResume: () => setPause(false) });
+initMenu({ onVolume: v => { audio.master.gain.value = v; }, onResume: () => setPause(false) });
 $('start').onclick = async () => {
   $('menu').hidden = true;
   initAudio();
@@ -416,10 +490,32 @@ function flash() {
   if (!uvReady) return toggleLight();
   if (paused || !playing() || state !== 'night' || cam >= 0 || hiding || vent || flashT > 0) return;
   if (!flashes) return say('Baterai senter UV habis. Cas di ruang komputer (tahan R).');
-  flashes--; flashT = .6;
-  const p = enemy.root.position, dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz);
-  if (d < 30 && (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / d > .85 && sight(pos, p)) {
-    enemy.stun(); say('Dia buta sejenak. LARI!');
+  flashes--; flashT = .6; flashHit = false;
+  tryStun();
+}
+
+// Senter UV mengenai dia kalau salah satu bagian badannya masuk berkas dan tidak terhalang dinding/pintu.
+// Diperiksa selama sinar menyala, bukan hanya pada frame tombol ditekan.
+const UV_RANGE = 40, BODY = 2.2; // BODY = jari-jari kira-kira tiap bagian badan
+const sightRay = new THREE.Raycaster(), eyeAt = new THREE.Vector3(), aimDir = new THREE.Vector3(), beamDir = new THREE.Vector3(), toPart = new THREE.Vector3();
+sightRay.firstHitOnly = true;
+function tryStun() {
+  if (flashHit || !enemy.active) return;
+  camera.updateMatrixWorld();
+  camera.getWorldPosition(eyeAt);
+  camera.getWorldDirection(aimDir);
+  // Berkas yang terlihat mendahului tolehan, jadi arah berkas juga dihitung.
+  uv.target.getWorldPosition(beamDir).sub(eyeAt).normalize();
+  for (const part of enemy.parts()) {
+    const d = toPart.copy(part).sub(eyeAt).length();
+    if (d > UV_RANGE) continue;
+    toPart.divideScalar(d);
+    const angle = Math.min(toPart.angleTo(aimDir), toPart.angleTo(beamDir));
+    if (angle > uv.angle + Math.atan(BODY / d)) continue;
+    sightRay.set(eyeAt, toPart); sightRay.far = Math.max(0, d - 1);
+    if (sightRay.intersectObject(house, true).length) continue;
+    flashHit = true; enemy.stun(); say('Dia buta sejenak. LARI!');
+    return;
   }
 }
 
@@ -489,6 +585,7 @@ function updateScare(dt) {
   const strobe = Math.sin(t * 47) > -.2;
   scareLight.color.set(strobe ? 0xfff2e0 : 0xff1010);
   scareLight.intensity = strobe ? 45 : 14;
+  updateShadows();
   retro.setLamp(lamp);
   retro.render(scene, camera);
   // Layar menghitam cepat (0,65 → 0,8 dtk) sebelum suara jumpscare (2,7 dtk) berakhir.
@@ -542,7 +639,7 @@ function update(dt) {
   } else vel.set(0, 0); // sembunyi, ventilasi, CCTV, cutscene: momentum hilang
   updateMotion(dt);
   if (hiding || vent) doorSys.release();
-  doorSys.update(dt, pos, walk, enemy.root.visible ? [[pos, .8], [enemy.root.position, 1.2]] : [[pos, .8]]);
+  doorSys.update(dt, pos, walk, enemy.active ? [[pos, .8], [enemy.root.position, 1.2]] : [[pos, .8]]);
   let task = state === 'thirsty' ? 'Haus. Ambil air di dapur (E).' : '';
   if (state === 'night') {
     clock += dt * 240 / 360;
@@ -584,7 +681,7 @@ renderer.setAnimationLoop(t => {
   audio?.listen(pos, camera.position.y, yaw);
   // Suara siaran TV berulang dari posisi TV selama TV menyala.
   if (tv.visible && !voice) voice = sfx('tv', { x: 34, z: -36 }, { loop: true, through: true, range: 90, gain: 1 });
-  if (!paused) flashT -= dt;
+  if (!paused) { flashT -= dt; if (flashT > 0 && state === 'night') tryStun(); }
   ambience?.(power && state !== 'menu', tv.visible ? Math.max(0, 1 - Math.hypot(pos.x - 34, pos.z + 37) / 30) : 0);
   uv.intensity = flashT > 0 ? 900 : 0;
   // Sesekali berkedip supaya ruangan terasa hidup.
@@ -644,6 +741,7 @@ renderer.setAnimationLoop(t => {
     );
   }
   retro.setEffects(settings.light);
+  updateShadows();
   retro.setLamp(lamp);
   retro.setTorch(uv.intensity ? uv : beam, uv.intensity ? .001 : .006);
   retro.render(scene, camera);

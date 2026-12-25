@@ -44,7 +44,7 @@ button{font:inherit;color:#eee;background:none;border:0;border-bottom:1px solid 
 <label>Pencahayaan sinematik <input id="light" type="checkbox"></label>
 <button id="resume">Lanjut</button></div>
 <div id="story" class="full" hidden></div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/","three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.10.1/build/index.module.js"}}</script>
 <script>
 // Tanpa ini, gagal memuat aset/CDN membuat tombol macet di "Memuat…".
 const failed = () => { const b = document.getElementById('start'); if (b.disabled) b.textContent = 'Gagal memuat. Muat ulang halaman.'; };

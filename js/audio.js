@@ -8,7 +8,7 @@ export function createAudio(volume) {
   const ear = { x: 0, y: 8, z: 0 };
   master.gain.value = volume;
   master.connect(ac.destination);
-  Promise.all(FILES.map(async n => {
+  const ready = Promise.all(FILES.map(async n => {
     sounds[n] = await ac.decodeAudioData(await (await fetch(`assets/${n}.mp3`)).arrayBuffer());
   })).catch(err => console.warn('Suara gagal dimuat', err));
 
@@ -18,7 +18,7 @@ export function createAudio(volume) {
   };
 
   return {
-    ac, master,
+    ac, master, ready,
     // at kosong = suara 2D (milik pemain sendiri). range = jarak saat suara hilang.
     play(name, at, { gain = 1, range = 70, rate = 1, through = false, loop = false } = {}) {
       if (!sounds[name]) return;

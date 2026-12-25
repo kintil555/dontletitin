@@ -53,7 +53,7 @@ export function createRetro(renderer) {
   });
   renderer.setPixelRatio(1);
   const mask = new THREE.WebGLRenderTarget(1, 1), white = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
-  let marked = [];
+  let marked = [], culling = null;
   const mark = (nodes, on) => { for (const n of nodes) n.traverse(o => on ? o.layers.enable(1) : o.layers.disable(1)); };
   return {
     resize(width, height) {
@@ -65,13 +65,14 @@ export function createRetro(renderer) {
     },
     setIR(on) { material.uniforms.ir.value = on ? 1 : 0; },
     setEffects(on) { fx.setEnabled(on); },
+    setCulling(c) { culling = c; },
     // Objek yang diberi garis tepi (dirender sebagai siluet di layer 1).
     setOutline(nodes) { mark(marked, false); marked = nodes; mark(marked, true); },
     setTorch(light, strength) { fx.setTorch(light, strength); },
     setLamp(lamp) { fx.setLamp(lamp, material.uniforms.ir.value > 0); },
     render(scene, camera) {
       material.uniforms.time.value = performance.now() / 1000;
-      const out = fx.render(scene, camera);
+      const out = fx.render(scene, camera, culling);
       material.uniforms.map.value = out.color;
       material.uniforms.bloom.value = out.bloom;
       material.uniforms.glow.value = out.bloom ? .6 : 0;
