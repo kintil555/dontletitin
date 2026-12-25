@@ -58,7 +58,7 @@ export function createRetro(renderer) {
       const out = fx.render(scene, camera);
       material.uniforms.map.value = out.color;
       material.uniforms.bloom.value = out.bloom;
-      material.uniforms.glow.value = out.bloom ? .5 : 0;
+      material.uniforms.glow.value = out.bloom ? .35 : 0;
       fx.draw(material, null);
     },
   };

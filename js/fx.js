@@ -107,8 +107,13 @@ const LIGHT = `${COMMON}
     gl_FragColor = vec4(color, 1.);
   }`;
 
-const BLUR = `uniform sampler2D map; uniform vec2 dir; uniform float threshold; varying vec2 vUv;
-  vec3 tap(float o) { return max(texture2D(map, vUv + dir * o).rgb - threshold, 0.); }
+// Perkecil ke 1/4 dengan merata-rata seluruh blok piksel (tanpa ini bloom bergaris) dan batasi silau.
+const BRIGHT = `uniform sampler2D map; uniform vec2 texel; varying vec2 vUv;
+  vec3 tap(float x, float y) { return max(min(texture2D(map, vUv + texel * vec2(x, y)).rgb, 1.5) - .8, 0.); }
+  void main() { gl_FragColor = vec4((tap(-1., -1.) + tap(1., -1.) + tap(-1., 1.) + tap(1., 1.)) * .25, 1.); }`;
+
+const BLUR = `uniform sampler2D map; uniform vec2 dir; varying vec2 vUv;
+  vec3 tap(float o) { return texture2D(map, vUv + dir * o).rgb; }
   void main() {
     gl_FragColor = vec4(tap(0.) * .227 + (tap(1.385) + tap(-1.385)) * .316 + (tap(3.231) + tap(-3.231)) * .0705, 1.);
   }`;
@@ -129,14 +134,15 @@ export function createFx(renderer) {
     lampPos: { value: new THREE.Vector3() }, scatter: { value: 0 },
     roomMin: { value: new THREE.Vector3(ROOM.x0, 0, ROOM.z0) }, roomMax: { value: new THREE.Vector3(ROOM.x1, 16, ROOM.z1) },
   });
-  const blurPass = pass(BLUR, { map: { value: null }, dir: { value: new THREE.Vector2() }, threshold: { value: 0 } });
+  const blurPass = pass(BLUR, { map: { value: null }, dir: { value: new THREE.Vector2() } });
+  const brightPass = pass(BRIGHT, { map: { value: lit.texture }, texel: shared.texel });
   const quadScene = new THREE.Scene(), flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
   quadScene.add(quad);
   const draw = (material, target) => { quad.material = material; renderer.setRenderTarget(target); renderer.render(quadScene, flat); };
-  const blur = (from, to, x, y, threshold) => {
+  const blur = (from, to, x, y) => {
     const u = blurPass.uniforms;
-    u.map.value = from.texture; u.dir.value.set(x, y); u.threshold.value = threshold;
+    u.map.value = from.texture; u.dir.value.set(x, y);
     draw(blurPass, to);
   };
   let enabled = true;
@@ -163,11 +169,10 @@ export function createFx(renderer) {
       draw(aoPass, ao);
       draw(lightPass, lit);
       const x = 1 / bloomA.width, y = 1 / bloomA.height;
-      blur(lit, bloomA, x, 0, .65);
-      blur(bloomA, bloomB, 0, y, 0);
-      blur(bloomB, bloomA, x * 2, 0, 0);
-      blur(bloomA, bloomB, 0, y * 2, 0);
-      return { color: lit.texture, bloom: bloomB.texture };
+      draw(brightPass, bloomA);
+      blur(bloomA, bloomB, x, 0);
+      blur(bloomB, bloomA, 0, y);
+      return { color: lit.texture, bloom: bloomA.texture };
     },
   };
 }

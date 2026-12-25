@@ -56,6 +56,8 @@ scene.add(house);
 house.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
 // Karpet tipis tidak perlu membuat bayangan (mencegah bintik pada lantai).
 house.traverse(o => { if (o.material?.name === 'galicho') o.castShadow = false; });
+// Logam licin tanpa environment map memantulkan lampu menjadi putih menyala (keran, gantungan tisu); kasarkan.
+house.traverse(o => { const m = o.material; if (m?.metalness > .3) m.roughness = Math.max(m.roughness, .55); });
 // Skala otomatis: sisi terpanjang model = size
 function fit(model, size) {
   const box = new THREE.Box3().setFromObject(model), dim = box.getSize(new THREE.Vector3());
