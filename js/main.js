@@ -75,9 +75,13 @@ if (rug) {
   map.offset.set(0, 0); map.repeat.set(1, 1); map.rotation = 0; map.channel = 0;
   rug.material = new THREE.MeshStandardMaterial({ name: 'galicho', map, roughness: 1, side: THREE.DoubleSide });
 }
-// TV mati: material emisif bawaannya menghasilkan piksel rusak (hitam dikelilingi pendar).
-const tvOff = new THREE.MeshStandardMaterial({ name: 'tv_mati', color: 0x050506, roughness: .6 });
-house.traverse(o => { if (o.material?.name === 'Screen (tv)') o.material = tvOff; });
+// Data normal kosong (Karpet_Kecil) membuat permukaan jadi kotak hitam: hitung ulang.
+house.traverse(o => {
+  const g = o.geometry;
+  if (!o.isMesh || g.attributes.normal?.count === g.attributes.position.count) return;
+  g.deleteAttribute('normal');
+  g.computeVertexNormals();
+});
 // Skala otomatis: sisi terpanjang model = size
 function fit(model, size) {
   const box = new THREE.Box3().setFromObject(model), dim = box.getSize(new THREE.Vector3());
