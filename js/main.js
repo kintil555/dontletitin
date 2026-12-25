@@ -13,6 +13,7 @@ import { createAudio } from './audio.js';
 import { createHandheld } from './handheld.js';
 import { createMonitor } from './monitor.js';
 import { createTV } from './tv.js';
+import { createFocus } from './focus.js';
 
 const $ = id => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer();
@@ -115,7 +116,7 @@ function initAudio() {
 }
 const sfx = (name, at, opts) => audio?.play(name, at, opts);
 
-let shake = 0, scare = null, aimed = null, aimT = 0;
+let shake = 0, scare = null, aimT = 0, voice = null;
 const enemy = createEnemy(scene, bonnie, animations, {
   sfx,
   bashDoor(door, burst) {
@@ -153,6 +154,11 @@ const tv = createTV(house, scene);
 // Vertex goyang hanya untuk animatronik: pada rumah, snapping merusak depth dan membuat poligon berkedip.
 ps1(bonnie);
 
+const focus = createFocus({ house, camera, retro });
+const node = name => house.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(name));
+const computerParts = ['Gaming Chair', 'Gaming Desk With Monitor Shelf', '34-Inch Curved Ultrawide Monitor BLACK'].map(node).filter(Boolean);
+const hideNodes = ['Ultima Upholstered King Bed', 'Wardrobe Closet'].map(node); // urutan sama dengan HIDES
+const leaves = doors.map(d => node(d.node)?.children.find(c => /^Door\d*$/.test(c.name)));
 const keys = new Set();
 const pos = new THREE.Vector3(14, 8.5, 9);
 let yaw = 0, pitch = 0, state = 'menu', cam = -1, flashes = 2, flashT = 0, charge = 0, power = true, clock = 120, subT = 0;
@@ -292,9 +298,9 @@ function throwItem() {
   items.throwHeld(camera, pos);
 }
 
-function hide() {
+function hide(chosen) {
   if (hiding) { pos.copy(hiding.back); hiding = null; hand.visible = true; return say('Kamu keluar.'); }
-  const spot = HIDES.find(([, x, z]) => near(x, z, 4.5));
+  const spot = chosen ?? HIDES.find(([, x, z]) => near(x, z, 4.5));
   if (!spot) return false;
   const [name, x, z, h, look] = spot;
   exposed = state === 'night' && enemy.sees(pos, crouched);
@@ -341,6 +347,7 @@ function interact() {
   if (cam >= 0) return setCam(-1);
   if (hiding) return hide();
   if (vent) return;
+  if (focus.current?.act) return focus.current.act();
   const grille = vents.nearest(pos);
   if (grille && crouched) return useVent(grille); // berdiri: interaksi lain tetap jalan
   // Di PC pintu hanya lewat klik kiri; E khusus layar sentuh (tidak ada mouse).
@@ -354,13 +361,46 @@ function interact() {
   if (pickItem()) return;
   if (HIDES.some(([, x, z]) => near(x, z, 4.5))) return hide();
   if (near(FUSE.x, FUSE.z) && !power) { power = true; return say('Listrik menyala lagi.'); }
-  if (near(31, 11, 8)) {
-    if (!uvReady) {
-      uvReady = true; frame.visible = false; sfx('door_close', null, { rate: 2 });
-      return say('Rangka UV terpasang di senter. [F] tembak UV, [V] lampu biasa.', 6);
-    }
-    power ? setCam(0) : say('Listrik mati. Benerin sekring di lorong.');
+  if (near(31, 11, 8)) useComputer();
+}
+
+function useComputer() {
+  if (!uvReady) {
+    uvReady = true; frame.visible = false; sfx('door_close', null, { rate: 2 });
+    return say('Rangka UV terpasang di senter. [F] tembak UV, [V] lampu biasa.', 6);
   }
+  power ? setCam(0) : say('Listrik mati. Benerin sekring di lorong.');
+}
+
+// Apa yang sedang dibidik: { key, label, glow (diberi garis tepi), act (dijalankan tombol E) }.
+function findFocus() {
+  if (paused || !playing() || cam >= 0 || hiding || vent || doorSys.holding) return null;
+  if (!items.held) {
+    const item = items.aim(camera);
+    if (item) return { key: 'E', label: `Ambil ${item.label}`, glow: [item.group], act: pickItem };
+  }
+  const targets = leaves.map((leaf, i) => ({
+    hit: [leaf], glow: [leaf], range: 7,
+    key: isTouch ? 'E' : 'KLIK KIRI',
+    label: `${isTouch ? 'Ketuk' : 'Tahan'} untuk ${doors[i].closed ? 'membuka' : 'menutup'} pintu`,
+    act: isTouch ? () => {
+      if (!doors[i].closed && inDoor(pos.x, pos.z, .8) === doors[i]) return say('Menyingkir dulu dari pintu.');
+      doorSys.toggle(i);
+    } : null,
+  })).filter(t => t.hit[0]);
+  vents.covers.forEach((sides, i) => sides.forEach((cover, side) => cover && targets.push({
+    hit: [cover], glow: [cover], range: 7,
+    key: crouched ? 'E' : 'C', label: crouched ? `Merangkak ke ${VENTS[i][1 - side].name}` : 'Jongkok dulu',
+    act: crouched && vents.nearest(pos, 5) ? () => useVent({ vent: i, side }) : null,
+  })));
+  if (state === 'night') {
+    if (!uvReady) targets.push({ hit: [frame, ...computerParts], glow: [frame], range: 9, key: 'E', label: 'Pasang rangka UV', act: useComputer });
+    else targets.push({ hit: computerParts, glow: computerParts, range: 9, key: 'E', label: power ? 'Duduk & lihat CCTV' : 'Listrik mati', act: useComputer });
+    HIDES.forEach((spot, i) => targets.push({ hit: [hideNodes[i]], glow: [hideNodes[i]], range: 8, key: 'E', label: `Sembunyi di ${spot[0]}`, act: () => hide(spot) }));
+    if (!power) targets.push({ hit: [fuse], glow: [fuse], range: 9, key: 'E', label: 'Nyalakan sekring', act: () => { power = true; say('Listrik menyala lagi.'); } });
+  }
+  return focus.pick(targets, [fuse, ...(frame.visible ? [frame] : []), ...items.list.filter(i => i !== items.held).map(i => i.group)])
+    ?? (state === 'thirsty' && pos.x < -2 && pos.z > 13 ? { key: 'E', label: 'Ambil air', glow: [], act: drink } : null);
 }
 
 function setCam(i) {
@@ -410,7 +450,7 @@ const stick = { x: 0, y: 0 };
 initTouch({ stick, keys, press, look });
 
 async function end(win) {
-  state = 'end'; setCam(-1); sit = 0; monitor.hide(); doorSys.release(); renderer.domElement.style.filter = ''; document.exitPointerLock?.();
+  state = 'end'; setCam(-1); focus.set(null); voice?.stop(); sit = 0; monitor.hide(); doorSys.release(); renderer.domElement.style.filter = ''; document.exitPointerLock?.();
   if (win) { settings.night = false; save(); }
   else {
     await jumpscare();
@@ -477,7 +517,7 @@ function updateMotion(dt) {
 }
 
 function update(dt) {
-  if (paused) return;
+  if (paused) return focus.set(null);
   if (subT > 0 && (subT -= dt) <= 0) $('sub').textContent = '';
   if (state === 'menu' || state === 'end' || !$('story').hidden) return;
   for (let i = tweens.length - 1; i >= 0; i--) {
@@ -529,14 +569,13 @@ function update(dt) {
   items.update(dt);
   items.show(cam < 0 && !hiding && !vent && state !== 'cutscene');
   if ((aimT -= dt) <= 0) { // raycast ke seluruh rumah cukup beberapa kali per detik
-    aimT = .2;
-    aimed = !items.held && cam < 0 && !hiding && !vent && playing() ? items.aim(camera) : null;
+    aimT = .1;
+    focus.set(findFocus());
   }
-  if (aimed && !items.held) task += `\n[E] Ambil ${aimed.label}`;
   const grille = !vent && state !== 'cutscene' && vents.nearest(pos);
   if (grille) task += crouched ? `\n[E] Merangkak ke ${VENTS[grille.vent][1 - grille.side].name}` : '\n[C] Jongkok untuk membuka ventilasi';
   if (!isTouch && !vent && !hiding && cam < 0 && doors.some(d => doorDist(d) < 6))
-    task += doorSys.holding ? '\nGeser mouse = dorong · mundur = tutup' : '\n[Tahan klik kiri] pegang pintu';
+    task += doorSys.holding ? '\nGeser mouse = dorong · mundur = tutup' : '';
   $('hud').textContent = task;
 }
 
@@ -548,6 +587,8 @@ renderer.setAnimationLoop(t => {
   if (scare) return updateScare(dt);
   if (state === 'end') return;
   audio?.listen(pos, camera.position.y, yaw);
+  // Suara siaran TV berulang dari posisi TV selama TV menyala.
+  if (tv.visible && !voice) voice = sfx('tv', { x: 34, z: -36 }, { loop: true, through: true, range: 90, gain: 1 });
   if (!paused) flashT -= dt;
   ambience?.(power && state !== 'menu', tv.visible ? Math.max(0, 1 - Math.hypot(pos.x - 34, pos.z + 37) / 30) : 0);
   uv.intensity = flashT > 0 ? 900 : 0;
@@ -611,4 +652,5 @@ renderer.setAnimationLoop(t => {
   retro.setLamp(lamp);
   retro.setTorch(uv.intensity ? uv : beam, uv.intensity ? .001 : .006);
   retro.render(scene, camera);
+  focus.place();
 });

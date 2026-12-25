@@ -7,10 +7,10 @@ const HEIGHT = 360;
 export function createRetro(renderer) {
   const fx = createFx(renderer);
   const material = new THREE.ShaderMaterial({
-    uniforms: { map: { value: null }, bloom: { value: null }, glow: { value: 0 }, levels: { value: 16 }, curve: { value: new THREE.Vector2(.045, .07) }, ir: { value: 0 }, time: { value: 0 } },
+    uniforms: { map: { value: null }, bloom: { value: null }, glow: { value: 0 }, levels: { value: 16 }, curve: { value: new THREE.Vector2(.045, .07) }, ir: { value: 0 }, time: { value: 0 }, mask: { value: null }, outline: { value: 0 }, texel: { value: new THREE.Vector2() } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
     fragmentShader: `
-      uniform sampler2D map, bloom; uniform float glow; uniform float levels; uniform vec2 curve; uniform float ir, time; varying vec2 vUv;
+      uniform sampler2D map, bloom; uniform float glow; uniform float levels; uniform vec2 curve; uniform float ir, time; uniform sampler2D mask; uniform float outline; uniform vec2 texel; varying vec2 vUv;
       float bayer2(vec2 p) { p = floor(p); return fract(p.x / 2. + p.y * p.y * .75); }
       float bayer4(vec2 p) { return bayer2(.5 * p) * .25 + bayer2(p); }
       // Kurva filmik ACES (pendekatan Narkowicz): kontras seperti kamera, highlight melandai halus.
@@ -38,20 +38,35 @@ export function createRetro(renderer) {
         // Posterize seperti whoisthat-: kurva .7 memberi bayangan lebih banyak tingkat, dither tipis.
         c = pow(max(c, 0.), vec3(.7));
         c = floor(c * levels + mix(.5, bayer4(gl_FragCoord.xy) + 1. / 32., .85)) / levels;
-        gl_FragColor = vec4(pow(c, vec3(1. / .7)), 1.);
+        c = pow(c, vec3(1. / .7));
+        if (outline > 0.) { // garis tepi: piksel di luar objek yang bertetangga dengan objek
+          float near = 0.;
+          for (int i = 0; i < 8; i++) {
+            float a = float(i) * .7854;
+            near = max(near, texture2D(mask, uv + vec2(cos(a), sin(a)) * texel * 2.).r);
+          }
+          c = mix(c, vec3(1.), clamp(near - texture2D(mask, uv).r, 0., 1.));
+        }
+        gl_FragColor = vec4(c, 1.);
       }`,
     depthTest: false, depthWrite: false,
   });
   renderer.setPixelRatio(1);
+  const mask = new THREE.WebGLRenderTarget(1, 1), white = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+  let marked = [];
+  const mark = (nodes, on) => { for (const n of nodes) n.traverse(o => on ? o.layers.enable(1) : o.layers.disable(1)); };
   return {
     resize(width, height) {
       const w = Math.round(HEIGHT * width / height);
       renderer.setSize(w, HEIGHT, false);
       fx.resize(w, HEIGHT);
+      mask.setSize(w, HEIGHT); material.uniforms.texel.value.set(1 / w, 1 / HEIGHT);
       Object.assign(renderer.domElement.style, { width: `${width}px`, height: `${height}px` });
     },
     setIR(on) { material.uniforms.ir.value = on ? 1 : 0; },
     setEffects(on) { fx.setEnabled(on); },
+    // Objek yang diberi garis tepi (dirender sebagai siluet di layer 1).
+    setOutline(nodes) { mark(marked, false); marked = nodes; mark(marked, true); },
     setTorch(light, strength) { fx.setTorch(light, strength); },
     setLamp(lamp) { fx.setLamp(lamp, material.uniforms.ir.value > 0); },
     render(scene, camera) {
@@ -60,6 +75,14 @@ export function createRetro(renderer) {
       material.uniforms.map.value = out.color;
       material.uniforms.bloom.value = out.bloom;
       material.uniforms.glow.value = out.bloom ? .6 : 0;
+      material.uniforms.mask.value = mask.texture;
+      material.uniforms.outline.value = marked.length ? 1 : 0;
+      if (marked.length) { // setelah fx.render, supaya bayangan sudah diperbarui dengan layer normal
+        const layers = camera.layers.mask;
+        camera.layers.set(1); scene.overrideMaterial = white;
+        renderer.setRenderTarget(mask); renderer.clear(); renderer.render(scene, camera);
+        camera.layers.mask = layers; scene.overrideMaterial = null;
+      }
       fx.draw(material, null);
     },
   };

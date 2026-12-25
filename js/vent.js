@@ -23,6 +23,7 @@ export function createVents(house) {
   const turn = new THREE.Quaternion();
 
   return {
+    covers: covers.map(sides => sides.map(c => c?.node)),
     // Sisi ventilasi terdekat: { vent, side } atau null.
     nearest(p, range = 3.5) {
       for (let vent = 0; vent < VENTS.length; vent++) {

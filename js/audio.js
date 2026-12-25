@@ -1,7 +1,7 @@
 // Audio 3D: volume dan arah mengikuti jarak (HRTF), suara di balik dinding atau pintu tertutup teredam.
 import { sight } from './world.js';
 
-const FILES = ['door_open', 'door_close', 'walk', 'jumpscare', 'alert'];
+const FILES = ['door_open', 'door_close', 'walk', 'jumpscare', 'alert', 'tv'];
 
 export function createAudio(volume) {
   const ac = new AudioContext(), master = ac.createGain(), sounds = {}, live = new Set();
@@ -20,10 +20,10 @@ export function createAudio(volume) {
   return {
     ac, master,
     // at kosong = suara 2D (milik pemain sendiri). range = jarak saat suara hilang.
-    play(name, at, { gain = 1, range = 70, rate = 1, through = false } = {}) {
+    play(name, at, { gain = 1, range = 70, rate = 1, through = false, loop = false } = {}) {
       if (!sounds[name]) return;
       const src = ac.createBufferSource(), level = ac.createGain();
-      src.buffer = sounds[name]; src.playbackRate.value = rate; level.gain.value = gain;
+      src.buffer = sounds[name]; src.loop = loop; src.playbackRate.value = rate; level.gain.value = gain;
       let node = src.connect(level), panner;
       if (at) {
         if (!through && !sight(ear, at)) {
@@ -40,6 +40,7 @@ export function createAudio(volume) {
       }
       node.connect(master);
       src.start();
+      return src;
     },
     // Posisi dan arah pendengar; sumber yang bergerak ikut diperbarui.
     listen(pos, y, yaw) {

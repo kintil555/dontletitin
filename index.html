@@ -5,6 +5,19 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#ddd;font:16px VCR,monospace;user-select:none}
 canvas{display:block;image-rendering:pixelated}
 .full{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:0 10vw;background:#000;z-index:2;line-height:1.7}
+#prompt{position:fixed;transform:translate(-50%,-100%);text-align:center;pointer-events:none;text-shadow:0 0 4px #000,0 1px 3px #000;white-space:nowrap}
+#prompt .key{display:flex;justify-content:center;align-items:center;font-size:30px;color:#fff}
+#prompt b{font-weight:400}
+#prompt span{display:inline-block;overflow:hidden;padding:0 8px;max-width:240px}
+#prompt small{display:block;font-size:13px}
+#prompt.open b:first-child{animation:left .28s ease-out both}
+#prompt.open b:last-child{animation:right .28s ease-out both}
+#prompt.open span{animation:grow .28s ease-out both}
+#prompt.open small{animation:fadein .2s .2s both}
+@keyframes left{from{transform:translateX(12px);opacity:0}}
+@keyframes right{from{transform:translateX(-12px);opacity:0}}
+@keyframes grow{from{max-width:0;padding:0;opacity:0}}
+@keyframes fadein{from{opacity:0}}
 [hidden]{display:none!important}
 #story{color:#ffd35a;cursor:pointer;white-space:pre-line}
 #fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity 2s}
@@ -19,7 +32,7 @@ select,input{font:inherit;color:#eee;background:#111;vertical-align:middle}
 #touch button{position:absolute;width:64px;height:64px;padding:0;border:1px solid #fff6;border-radius:50%;background:#0006}
 button{font:inherit;color:#eee;background:none;border:0;border-bottom:1px solid #fff5;padding:12px 24px;cursor:pointer}
 </style>
-<div id="hud"></div><div id="sub"></div><div id="dot"></div><div id="fade"></div>
+<div id="hud"></div><div id="sub"></div><div id="dot"></div><div id="prompt" hidden><div class="key"><b>[</b><span></span><b>]</b></div><small></small></div><div id="fade"></div>
 <div id="vhs"></div><div id="touch" hidden></div>
 <div id="menu" class="full"><h1>DON’T LET IT IN</h1><button id="start" disabled>Memuat…</button><button id="resume2" hidden>Lanjutkan malam</button>
 <label>Kesulitan <select id="diff"><option value="easy">Mudah</option><option value="normal">Normal</option><option value="hard">Sulit</option></select></label><p>WASD jalan · mouse lihat · tahan klik kiri dorong pintu · E interaksi · F senter / UV (setelah dirakit) · V lampu senter · R cas senter · G ambil/lempar barang · C jongkok (ventilasi) · 1–6 kamera CCTV · P jeda</p><p>⚠ Jumpscare bersuara sangat keras dan berkedip. Atur volume, terutama bila memakai headphone.</p></div>
