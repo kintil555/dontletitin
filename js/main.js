@@ -429,6 +429,7 @@ function jumpscare() {
   $('hud').textContent = $('sub').textContent = ''; $('dot').hidden = true;
   const eyePos = new THREE.Vector3(pos.x, 8, pos.z), dir = scareDir(pos);
   sfx('jumpscare', null, { gain: 1.3 });
+  $('fade').style.transition = 'none'; // gelapnya diatur per frame di updateScare
   return new Promise(done => { scare = { t: 0, eyePos, dir, done }; });
 }
 function updateScare(dt) {
@@ -443,6 +444,8 @@ function updateScare(dt) {
   scareLight.intensity = strobe ? 45 : 14;
   retro.setLamp(lamp);
   retro.render(scene, camera);
+  // Layar menghitam cepat (1,6 → 1,9 dtk) saat suara jumpscare (2,7 dtk) masih terdengar.
+  $('fade').style.opacity = THREE.MathUtils.clamp((t - 1.6) / .3, 0, 1);
   if (t > 2.6) { const { done } = scare; scare = null; done(); }
 }
 
