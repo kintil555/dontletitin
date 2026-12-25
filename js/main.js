@@ -167,6 +167,7 @@ ps1(bonnie);
 const keys = new Set();
 const pos = new THREE.Vector3(14, 8.5, 9);
 let yaw = 0, pitch = 0, state = 'menu', cam = -1, flashes = 2, flashT = 0, charge = 0, power = true, clock = 120, subT = 0;
+let viewYaw = 0, viewPitch = 0; // pandangan menyusul arah senter (yaw/pitch = input mouse)
 let uvReady = false, lit = false, sit = 0; // sit: 0 berdiri .. 1 duduk menatap monitor
 let paused = false, hiding = null, exposed = false, eyeY = 0, roll = 0;
 let crouched = false, vent = null, height = 8.5, noise = 0;
@@ -567,12 +568,20 @@ renderer.setAnimationLoop(t => {
   // Duduk/berdiri halus; monitor tetap menyala sampai kamera benar-benar menjauh.
   if (!paused) sit = THREE.MathUtils.damp(sit, cam >= 0 ? 1 : 0, 5, dt);
   if (cam < 0 && sit < .02) { sit = 0; monitor.hide(); }
-  beam.intensity = lit && cam < 0 && !hiding && !vent && state !== 'cutscene' ? 130 : 0;
+  beam.intensity = lit && cam < 0 && !hiding && !vent && state !== 'cutscene' ? 10 : 0;
   const fov = THREE.MathUtils.lerp(58, monitor.fov(camera.aspect), sit * sit);
   if (Math.abs(camera.fov - fov) > .01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (cam >= 0 && !paused) $('hud').textContent += `\n[1–6] ganti kamera · [E] berdiri`;
   {
-    camera.position.copy(pos); camera.rotation.set(pitch, yaw, roll);
+    camera.position.copy(pos);
+    // Senter langsung mengikuti mouse, pandangan menyusul sesaat kemudian (selisih dibatasi).
+    const gap = Math.atan2(Math.sin(yaw - viewYaw), Math.cos(yaw - viewYaw));
+    const follow = paused ? 0 : 1 - Math.exp(-10 * dt);
+    const leadYaw = THREE.MathUtils.clamp(gap * (1 - follow), -.45, .45);
+    const leadPitch = THREE.MathUtils.clamp((pitch - viewPitch) * (1 - follow), -.35, .35);
+    viewYaw = yaw - leadYaw; viewPitch = pitch - leadPitch;
+    for (const light of [beam, uv]) light.target.position.set(.5 - Math.sin(leadYaw) * 14, -.5 + Math.sin(leadPitch) * 14, -10);
+    camera.rotation.set(viewPitch, viewYaw, roll);
     // Pegas: badan turun/naik lalu sedikit membal, tidak berhenti kaku.
     if (!paused) {
       heightVel += (((crouched ? 4.5 : 8.5) - height) * 90 - heightVel * 13) * dt;
@@ -595,7 +604,7 @@ renderer.setAnimationLoop(t => {
       crouched, heightVel: vent || hiding ? 0 : heightVel,
     });
     // Senter ikut tertinggal sedikit saat menoleh, supaya terasa dipegang tangan (posisi dasar diatur updateMotion).
-    if (!paused) { hand.rotation.y = Math.PI / 2 + sway.handYaw; hand.rotation.z = -sway.handPitch; }
+    if (!paused) { hand.rotation.y = Math.PI / 2 + sway.handYaw + leadYaw; hand.rotation.z = -sway.handPitch + leadPitch; }
   }
   if (sit > 0) {
     const s = sit * sit * (3 - 2 * sit), seat = monitor.seat, to = monitor.center;
