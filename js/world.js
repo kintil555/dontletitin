@@ -9,7 +9,7 @@ export const doors = [
   { node: 'Animated_Interior_Door001', name: 'pintu ruang komputer', box: [52.4, 56.7, -1.9, .1] },
   { node: 'Pintu_KamarMandi', name: 'pintu kamar mandi', box: [63.2, 65.2, -14.1, -9.9] },
   { node: 'Pintu_Depan', name: 'pintu depan', box: [80.8, 82.8, -49.7, -45.4] },
-].map(d => ({ ...d, closed: d.node === 'Pintu_Depan', broken: false, angle: 0 }));
+].map(d => ({ ...d, closed: d.node === 'Pintu_Depan', angle: 0 }));
 
 export const inDoor = (x, z, pad = 0) => doors.find(({ box: [a, b, c, d] }) =>
   x > a - pad && x < b + pad && z > c - pad && z < d + pad);

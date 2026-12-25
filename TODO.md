@@ -14,4 +14,4 @@ lanjutkan malam, kontrol HP, efek scanline, gaya PS1, rumah gelap, jongkok + ven
 ## Belum dibuat
 - [ ] Gaya penuh whoisthat-: `fx.js`, bingkai dialog `frame.png`, lightmap
 - [ ] Foto/kardus
-- [ ] Model botol dan benda lempar (masih bentuk sederhana)
+- [ ] Model botol untuk adegan minum (masih bentuk sederhana)

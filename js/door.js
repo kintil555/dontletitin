@@ -16,7 +16,7 @@ export function createDoors(house, { onMove, onShut }) {
     d.angle = d.closed ? 0 : MAX;
     node.rotation.y = rest + d.angle;
     // tangent = arah gerak daun pintu (saat tertutup) ketika sudut bertambah.
-    return { node, rest, arm, tangent: new THREE.Vector3(arm.z, 0, -arm.x).normalize(), vel: 0, auto: null };
+    return { node, rest, arm, tangent: new THREE.Vector3(arm.z, 0, -arm.x).normalize(), vel: 0, auto: null, shake: 0 };
   });
   const ray = new THREE.Raycaster(), centre = new THREE.Vector2();
   const tangent = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
@@ -26,6 +26,16 @@ export function createDoors(house, { onMove, onShut }) {
   return {
     get holding() { return held >= 0; },
     release,
+    // Hantaman dari luar: daun pintu bergetar.
+    hit(i) { const l = leaves[i]; if (l) { l.shake = .45; if (held === i) l.vel += 2; } },
+    // Terbanting terbuka. Pintu tetap utuh dan bisa ditutup lagi.
+    slam(i) {
+      const l = leaves[i];
+      if (!l) return;
+      if (held === i) release();
+      l.auto = null; l.vel = 6;
+      doors[i].angle = Math.max(doors[i].angle, SHUT + .02); doors[i].closed = false;
+    },
     // Pintu yang sedang dibidik titik tengah layar, atau -1.
     aim(camera) {
       ray.setFromCamera(centre, camera); ray.far = REACH;
@@ -51,7 +61,6 @@ export function createDoors(house, { onMove, onShut }) {
         const l = leaves[i];
         if (!l || !dt) return;
         const before = d.angle;
-        if (d.broken) { if (held === i) release(); l.auto = MAX; }
         if (held === i) {
           const [a, b, c, e] = d.box;
           if (Math.hypot(pos.x - (a + b) / 2, pos.z - (c + e) / 2) > LET_GO) release();
@@ -70,17 +79,19 @@ export function createDoors(house, { onMove, onShut }) {
           if (Math.abs(d.angle - l.auto) < .01) { d.angle = l.auto; l.auto = null; }
         }
         // Badan di ambang pintu mengganjal daunnya.
-        const blocked = !d.broken && d.angle < before && bodies.some(([p, pad]) => inDoor(p.x, p.z, pad) === d);
+        const blocked = d.angle < before && bodies.some(([p, pad]) => inDoor(p.x, p.z, pad) === d);
         const min = blocked ? Math.min(before, .5) : 0;
         if (d.angle < min) { d.angle = min; l.vel = 0; l.auto = null; }
         if (d.angle <= 0) {
           if (before > 0) onShut(d, -(d.angle - before) / dt);
           d.angle = 0; l.vel = Math.max(0, l.vel);
         } else if (d.angle > MAX) { d.angle = MAX; l.vel *= -.25; } // memantul di batas ayun
-        d.closed = !d.broken && d.angle < SHUT;
-        if (d.angle !== before) {
-          l.node.rotation.y = l.rest + d.angle;
-          onMove(d, before);
+        d.closed = d.angle < SHUT;
+        const shaking = l.shake > 0;
+        if (shaking) l.shake = Math.max(0, l.shake - dt);
+        if (d.angle !== before || shaking) {
+          l.node.rotation.y = l.rest + d.angle + Math.sin(l.shake * 80) * l.shake * .11;
+          onMove(d, before, shaking);
         }
       });
     },

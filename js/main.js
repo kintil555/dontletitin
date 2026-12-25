@@ -8,6 +8,8 @@ import { createRetro, ps1, retroTextures } from './retro.js';
 import { confineLamp } from './light.js';
 import { createVents, VENTS } from './vent.js';
 import { createDoors } from './door.js';
+import { createItems } from './items.js';
+import { createAudio } from './audio.js';
 
 const $ = id => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer();
@@ -20,6 +22,10 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(58, 1, .2, 250);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
+// Lampu jumpscare: intensitas 0 supaya shader tidak dikompilasi ulang saat menyala.
+const scareLight = new THREE.PointLight(0xffffff, 0, 14, 1);
+scareLight.position.set(0, -1.2, -.6);
+camera.add(scareLight);
 const resize = () => { retro.resize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
 addEventListener('resize', resize); resize();
 
@@ -80,54 +86,54 @@ const bottle = new THREE.Group();
 const water = new THREE.Mesh(new THREE.CylinderGeometry(.11, .11, .55, 12), new THREE.MeshStandardMaterial({ color: 0x8fd3ff, transparent: true, opacity: .7, roughness: .2 }));
 const cap = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, .1, 12), new THREE.MeshStandardMaterial({ color: 0x2255cc }));
 cap.position.y = .33; bottle.add(water, cap); bottle.visible = false; camera.add(bottle);
-// Benda lempar pengalih perhatian
-const rock = new THREE.Mesh(new THREE.BoxGeometry(.6, .6, .6), new THREE.MeshStandardMaterial({ color: 0x9a6b3f }));
-rock.visible = false; scene.add(rock);
-
-let ac, master, ambience;
-const sounds = {};
-async function initAudio() {
-  if (ac) return;
-  ac = new AudioContext();
-  master = ac.createGain(); master.gain.value = settings.volume; master.connect(ac.destination);
-  ambience = initAmbience(ac, master);
-  try {
-    await Promise.all(['door_open', 'door_close', 'walk', 'jumpscare'].map(async n => {
-      sounds[n] = await ac.decodeAudioData(await (await fetch(`assets/${n}.mp3`)).arrayBuffer());
-    }));
-  } catch (err) { console.warn('Suara gagal dimuat', err); }
+let audio, ambience;
+function initAudio() {
+  if (audio) return;
+  audio = createAudio(settings.volume);
+  ambience = initAmbience(audio.ac, audio.master);
 }
-function sfx(name, dist = 0, at) {
-  if (!sounds[name]) return;
-  const src = ac.createBufferSource(), gain = ac.createGain(), pan = ac.createStereoPanner();
-  src.buffer = sounds[name]; gain.gain.value = Math.max(0, 1 - dist / 60);
-  if (at && dist > 1) pan.pan.value = THREE.MathUtils.clamp((Math.cos(yaw) * (at.x - pos.x) - Math.sin(yaw) * (at.z - pos.z)) / dist, -1, 1);
-  src.connect(gain).connect(pan).connect(master); src.start();
-}
+const sfx = (name, at, opts) => audio?.play(name, at, opts);
 
-const enemy = createEnemy(scene, bonnie, animations, sfx);
+let shake = 0, scare = null, aimed = null, aimT = 0;
+const enemy = createEnemy(scene, bonnie, animations, {
+  sfx,
+  bashDoor(door, burst) {
+    const i = doors.indexOf(door), d = doorDist(door);
+    doorSys.hit(i);
+    if (burst) doorSys.slam(i);
+    shake = Math.max(shake, (burst ? .7 : .4) * Math.max(0, 1 - d / 40)); // getaran terasa kalau dekat
+  },
+});
 enemy.root.visible = false;
 const vents = createVents(house);
 const doorSys = createDoors(house, {
-  onMove(d, before) {
+  onMove(d, before, shaking) {
     lamp.shadow.needsUpdate = true;
-    if (before === 0) sfx('door_open', doorDist(d), doorAt(d)); // kerit saat mulai dibuka
+    if (before === 0 && !shaking) sfx('door_open', doorAt(d), { through: true }); // kerit saat mulai dibuka
   },
   onShut(d, speed) {
-    sfx('door_close', speed > 2.5 ? 0 : doorDist(d), doorAt(d));
+    sfx('door_close', doorAt(d), speed > 2.5 ? { gain: 1.6, range: 120, through: true } : { through: true });
     if (speed > 2.5 && state === 'night') enemy.hear(doorAt(d), 40); // bantingan terdengar animatronik
   },
 });
 const doorAt = d => ({ x: (d.box[0] + d.box[1]) / 2, z: (d.box[2] + d.box[3]) / 2 });
 const doorDist = d => Math.hypot(pos.x - doorAt(d).x, pos.z - doorAt(d).z);
 await Promise.all([house, bonnie, torch, fusebox].map(m => retroTextures(m).catch(e => console.warn('Tekstur retro dilewati:', e))));
+// Dibuat setelah tekstur retro supaya barang ikut diproses sebagai bagian rumah.
+const items = createItems(house, scene, {
+  onImpact(p, first) {
+    lamp.shadow.needsUpdate = true;
+    sfx('door_close', p.clone(), { gain: first ? 1.2 : .6, rate: 1.6 });
+    if (first && state === 'night') enemy.lure(p.clone());
+  },
+});
 // Vertex goyang hanya untuk animatronik: pada rumah, snapping merusak depth dan membuat poligon berkedip.
 ps1(bonnie);
 
 const keys = new Set();
 const pos = new THREE.Vector3(14, 8.5, 9);
 let yaw = 0, pitch = 0, state = 'menu', cam = -1, flashes = 2, flashT = 0, charge = 0, power = true, clock = 120, subT = 0;
-let paused = false, hiding = null, exposed = false, ammo = 3, flight = null, eyeY = 0, roll = 0;
+let paused = false, hiding = null, exposed = false, eyeY = 0, roll = 0;
 let crouched = false, vent = null, height = 8.5, noise = 0;
 let walk = 0, bobPhase = 0, bobAmp = 0, tilt = 0, strafe = 0, lastYaw = 0;
 const lastPos = pos.clone(), handRest = hand.position.clone();
@@ -198,10 +204,10 @@ addEventListener('mousemove', e => {
 // Klik kiri tahan = pegang pintu yang dibidik, lepas = lepaskan (momentum tetap jalan).
 addEventListener('mousedown', e => {
   if (e.button || !document.pointerLockElement || paused || !playing() || cam >= 0 || hiding || vent) return;
+  if (items.held) return throwItem();
   const i = doorSys.aim(camera);
-  if (i < 0) return;
-  if (doors[i].broken) return say('Pintunya sudah jebol.');
-  doorSys.grab(i);
+  if (i >= 0) return doorSys.grab(i);
+  pickItem();
 });
 addEventListener('mouseup', e => { if (!e.button) doorSys.release(); });
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !paused) setPause(true); });
@@ -245,19 +251,18 @@ async function drink() {
   startNight();
 }
 
+function pickItem() {
+  const item = items.aim(camera);
+  if (!item || items.held) return false;
+  items.pick(item, camera);
+  lamp.shadow.needsUpdate = true;
+  say(`Kamu mengambil ${item.label}. [G] / klik lempar.`, 3);
+  return true;
+}
 function throwItem() {
-  if (state !== 'night' || cam >= 0 || hiding || vent || flight) return;
-  if (!ammo) return say('Tidak ada lagi benda untuk dilempar.');
-  ammo--;
-  const to = pos.clone();
-  for (let d = 1; d <= 26; d++) {
-    const x = pos.x - Math.sin(yaw) * d, z = pos.z - Math.cos(yaw) * d;
-    if (!free(x, z, .3)) break;
-    to.set(x, .3, z);
-  }
-  to.y = .3;
-  flight = { from: pos.clone(), to, t: 0 };
-  rock.visible = true;
+  if (!playing() || cam >= 0 || hiding || vent) return;
+  if (!items.held) return pickItem() || say('Bidik barang lalu ambil dulu.', 2);
+  items.throwHeld(camera, pos);
 }
 
 function hide() {
@@ -314,12 +319,12 @@ function interact() {
   // Di PC pintu hanya lewat klik kiri; E khusus layar sentuh (tidak ada mouse).
   const door = isTouch && doors.find(d => near((d.box[0] + d.box[1]) / 2, (d.box[2] + d.box[3]) / 2, 5));
   if (door) {
-    if (door.broken) return say('Pintunya sudah jebol.');
     if (!door.closed && inDoor(pos.x, pos.z, .8) === door) return say('Menyingkir dulu dari pintu.');
     return doorSys.toggle(doors.indexOf(door));
   }
   if (state === 'thirsty' && pos.x < -2 && pos.z > 13) return drink();
-  if (state !== 'night') return;
+  if (state !== 'night') return pickItem();
+  if (pickItem()) return;
   if (HIDES.some(([, x, z]) => near(x, z, 4.5))) return hide();
   if (near(FUSE.x, FUSE.z) && !power) { power = true; return say('Listrik menyala lagi.'); }
   if (near(31, 11)) power ? setCam(0) : say('Listrik mati. Benerin sekring di lorong.');
@@ -366,14 +371,48 @@ initTouch({ stick, keys, press, look });
 async function end(win) {
   state = 'end'; setCam(-1); doorSys.release(); renderer.domElement.style.filter = ''; document.exitPointerLock?.();
   if (win) { settings.night = false; save(); }
-  if (!win) {
-    sfx('jumpscare');
-    const p = enemy.root.position;
-    camera.position.set(pos.x, height, pos.z); camera.lookAt(p.x, 9, p.z); retro.render(scene, camera);
-    await wait(1800);
+  else {
+    await jumpscare();
+    renderer.domElement.style.visibility = 'hidden';
   }
+  $('hud').textContent = $('sub').textContent = '';
   await story([win ? '06.00.\nSuara motor kakak terdengar di depan rumah.\nKamu selamat.' : 'Dia menemukanmu.']);
   location.reload();
+}
+
+// Arah dengan ruang kosong di depan pemain (utamakan arah animatronik), supaya wajahnya tidak tertutup dinding.
+function scareDir(from) {
+  const p = enemy.root.position, toward = Math.atan2(p.x - from.x, p.z - from.z);
+  let best = toward, bestRoom = -1;
+  for (let i = 0; i < 16; i++) {
+    const a = toward + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 8;
+    let room = 0;
+    while (room < 7 && free(from.x + Math.sin(a) * (room + .5), from.z + Math.cos(a) * (room + .5), .3)) room += .5;
+    if (room > bestRoom) { best = a; bestRoom = room; }
+    if (room >= 4) break;
+  }
+  return new THREE.Vector3(Math.sin(best), 0, Math.cos(best));
+}
+function jumpscare() {
+  if (hiding) { pos.copy(hiding.back); hiding = null; } // diseret keluar dari persembunyian
+  hand.visible = false; items.show(false); uv.intensity = 0;
+  $('hud').textContent = $('sub').textContent = ''; $('dot').hidden = true;
+  const eyePos = new THREE.Vector3(pos.x, 8, pos.z), dir = scareDir(pos);
+  sfx('jumpscare', null, { gain: 1.3 });
+  return new Promise(done => { scare = { t: 0, eyePos, dir, done }; });
+}
+function updateScare(dt) {
+  const { eyePos, dir } = scare, t = scare.t += dt, k = t < 1.4 ? .16 : .32;
+  enemy.scare(dt, eyePos, dir);
+  camera.position.set(eyePos.x + (Math.random() - .5) * k, eyePos.y + (Math.random() - .5) * k, eyePos.z + (Math.random() - .5) * k);
+  camera.rotation.set((Math.random() - .5) * .05, Math.atan2(-dir.x, -dir.z) + (Math.random() - .5) * .05, (Math.random() - .5) * .16);
+  camera.fov = 58 - 14 * Math.min(1, t / .16) + Math.sin(t * 40) * 2;
+  camera.updateProjectionMatrix();
+  const strobe = Math.sin(t * 47) > -.2;
+  scareLight.color.set(strobe ? 0xfff2e0 : 0xff1010);
+  scareLight.intensity = strobe ? 45 : 14;
+  retro.render(scene, camera);
+  if (t > 2.6) { const { done } = scare; scare = null; done(); }
 }
 
 // View bobbing mengikuti jarak yang benar-benar ditempuh; tilt saat menyamping dan menoleh.
@@ -431,24 +470,23 @@ function update(dt) {
       if (Math.random() < .6) { power = false; setCam(-1); say('CKLEK! Listrik anjlok. Benerin sekring di lorong.', 6); }
       else say('Senter UV penuh.');
     }
-    if (flight) {
-      flight.t = Math.min(1, flight.t + dt / .6);
-      rock.position.lerpVectors(flight.from, flight.to, flight.t).y += Math.sin(Math.PI * flight.t) * 2;
-      if (flight.t === 1) {
-        sfx('door_close', Math.hypot(flight.to.x - pos.x, flight.to.z - pos.z), flight.to);
-        enemy.lure(flight.to); flight = null;
-      }
-    }
     // Di depan komputer tidak berarti aman: dia tetap bisa melihatmu.
     const target = hiding ? hiding.back : pos;
     if (enemy.update(dt, target, hiding && !exposed, crouched)) return end(false);
     const hh = String(clock / 60 | 0).padStart(2, '0'), mm = String(clock % 60 | 0).padStart(2, '0');
-    task = `${hh}.${mm}   UV: ${flashes}/2   Lempar: ${ammo}${charging ? `   Mengecas ${charge * 25 | 0}%` : ''}\n` +
+    task = `${hh}.${mm}   UV: ${flashes}/2${items.held ? `   Pegang: ${items.held.label}` : ''}${charging ? `   Mengecas ${charge * 25 | 0}%` : ''}\n` +
       (power ? 'Awasi CCTV (E di komputer). Tutup pintu.' : 'LISTRIK MATI. Cari kotak sekring di lorong.');
   }
+  items.update(dt);
+  items.show(cam < 0 && !hiding && !vent && state !== 'cutscene');
+  if ((aimT -= dt) <= 0) { // raycast ke seluruh rumah cukup beberapa kali per detik
+    aimT = .2;
+    aimed = !items.held && cam < 0 && !hiding && !vent && playing() ? items.aim(camera) : null;
+  }
+  if (aimed && !items.held) task += `\n[E] Ambil ${aimed.label}`;
   const grille = !vent && state !== 'cutscene' && vents.nearest(pos);
   if (grille) task += crouched ? `\n[E] Merangkak ke ${VENTS[grille.vent][1 - grille.side].name}` : '\n[C] Jongkok untuk membuka ventilasi';
-  if (!isTouch && !vent && !hiding && cam < 0 && doors.some(d => !d.broken && doorDist(d) < 6))
+  if (!isTouch && !vent && !hiding && cam < 0 && doors.some(d => doorDist(d) < 6))
     task += doorSys.holding ? '\nGeser mouse = dorong · mundur = tutup' : '\n[Tahan klik kiri] pegang pintu';
   $('hud').textContent = task;
 }
@@ -458,7 +496,9 @@ renderer.setAnimationLoop(t => {
   clockT.update(t);
   const dt = Math.min(.05, clockT.getDelta());
   update(dt);
+  if (scare) return updateScare(dt);
   if (state === 'end') return;
+  audio?.listen(pos, camera.position.y, yaw);
   if (!paused) flashT -= dt;
   ambience?.(power && state !== 'menu', tv.visible ? Math.max(0, 1 - Math.hypot(pos.x - 34, pos.z + 37) / 30) : 0);
   uv.intensity = flashT > 0 ? 900 : 0;
@@ -474,6 +514,12 @@ renderer.setAnimationLoop(t => {
     if (!paused) height = THREE.MathUtils.damp(height, crouched ? 4.5 : 8.5, 10, dt);
     camera.position.y = (vent ? vent.y : hiding ? hiding.height : height) + eyeY;
     const side = Math.cos(bobPhase) * bobAmp * .12;
+    if (shake > .01 && !paused) {
+      shake *= Math.exp(-6 * dt);
+      camera.position.x += (Math.random() - .5) * shake;
+      camera.position.y += (Math.random() - .5) * shake;
+      camera.rotation.z += (Math.random() - .5) * shake * .08;
+    }
     camera.position.x += Math.cos(yaw) * side;
     camera.position.z -= Math.sin(yaw) * side;
     camera.position.y += (Math.abs(Math.sin(bobPhase)) - .5) * bobAmp * .28;

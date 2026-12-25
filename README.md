@@ -12,6 +12,9 @@ Game horor web (Three.js 0.186). Jalankan: `python3 -m http.server`, lalu buka h
 - `js/light.js`: membatasi lampu ke ruang komputer
 - `js/door.js`: pintu berfisika (tahan klik kiri, dorong dengan mouse, mundur untuk menutup)
 - `js/world.js`: tabrakan, pintu, pathfinding
+- `js/rig.js`: pose tambahan animatronik (lari, waspada, dobrak, jumpscare)
+- `js/items.js`: barang rumah yang bisa diambil dan dilempar
+- `js/audio.js`: audio 3D berdasarkan jarak
 - `assets/grid.json`: grid tabrakan dari `rumah.glb` (buat ulang jika rumah berubah)
 
 Kredit model: lihat `assets/LICENSES.txt` (CC-BY-4.0).
