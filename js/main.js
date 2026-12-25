@@ -16,7 +16,7 @@ const retro = createRetro(renderer);
 confineLamp();
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(70, 1, .2, 250);
+const camera = new THREE.PerspectiveCamera(58, 1, .2, 250);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 const resize = () => { retro.resize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
@@ -43,16 +43,8 @@ const [{ scene: house }, { scene: bonnie, animations }, { scene: torch }, { scen
   await Promise.all(['rumah', 'bonnie', 'flashlight', 'fusebox'].map(load));
 scene.add(house);
 house.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
-// Karpet di rumah.glb sebidang dengan lantai (dan saling tumpuk): angkat tipis bertingkat.
-house.updateMatrixWorld(true);
-const carpets = [];
-house.traverse(o => { if (o.material?.name === 'galicho') carpets.push(o); });
-carpets.forEach((o, i) => {
-  const at = o.getWorldPosition(new THREE.Vector3());
-  at.y += .08 + i * .03;
-  o.position.copy(o.parent.worldToLocal(at));
-  o.castShadow = false;
-});
+// Karpet tipis tidak perlu membuat bayangan (mencegah bintik pada lantai).
+house.traverse(o => { if (o.material?.name === 'galicho') o.castShadow = false; });
 const doorNodes = doors.map(d => house.getObjectByName(d.node)?.children.find(c => /^Door\d*$/.test(c.name)));
 const doorRest = doorNodes.map(n => n?.rotation.y ?? 0);
 
@@ -115,13 +107,16 @@ const enemy = createEnemy(scene, bonnie, animations, sfx);
 enemy.root.visible = false;
 const vents = createVents(house);
 await Promise.all([house, bonnie, torch, fusebox].map(m => retroTextures(m).catch(e => console.warn('Tekstur retro dilewati:', e))));
-[house, bonnie, torch, fusebox].forEach(ps1);
+// Vertex goyang hanya untuk animatronik: pada rumah, snapping merusak depth dan membuat poligon berkedip.
+ps1(bonnie);
 
 const keys = new Set();
 const pos = new THREE.Vector3(14, 8.5, 9);
 let yaw = 0, pitch = 0, state = 'menu', cam = -1, flashes = 2, flashT = 0, charge = 0, power = true, clock = 120, subT = 0;
 let paused = false, hiding = null, exposed = false, ammo = 3, flight = null, eyeY = 0, roll = 0;
 let crouched = false, vent = null, height = 8.5, noise = 0;
+let bobPhase = 0, bobAmp = 0, tilt = 0, strafe = 0, lastYaw = 0;
+const lastPos = pos.clone(), handRest = hand.position.clone();
 const HIDES = [ // [nama, x, z, tinggi kamera, arah pandang]
   ['kolong kasur', 11, 17, 2.2, -Math.PI / 2], ['lemari', 17, 14, 7, Math.PI / 2],
 ];
@@ -351,6 +346,21 @@ async function end(win) {
   location.reload();
 }
 
+// View bobbing mengikuti jarak yang benar-benar ditempuh; tilt saat menyamping dan menoleh.
+function updateMotion(dt) {
+  const walking = cam < 0 && !hiding && !vent && state !== 'cutscene';
+  const moved = walking ? Math.hypot(pos.x - lastPos.x, pos.z - lastPos.z) : 0;
+  const speed = dt ? moved / dt : 0;
+  bobPhase += moved * .75; // satu langkah tiap ~4 unit
+  bobAmp = THREE.MathUtils.damp(bobAmp, Math.min(1.3, speed / 9), 8, dt);
+  const turn = Math.atan2(Math.sin(yaw - lastYaw), Math.cos(yaw - lastYaw));
+  lastYaw = yaw;
+  const lean = walking ? -strafe * .03 + THREE.MathUtils.clamp(dt ? turn / dt * .008 : 0, -.025, .025) : 0;
+  tilt = THREE.MathUtils.damp(tilt, lean, 7, dt);
+  const side = Math.cos(bobPhase) * bobAmp, up = Math.abs(Math.sin(bobPhase)) * bobAmp;
+  hand.position.set(handRest.x + side * .025, handRest.y + up * .03, handRest.z);
+}
+
 function update(dt) {
   if (paused) return;
   if (subT > 0 && (subT -= dt) <= 0) $('sub').textContent = '';
@@ -360,6 +370,8 @@ function update(dt) {
     a.t = Math.min(1, a.t + dt / a.sec); a.fn(a.t);
     if (a.t === 1) { tweens.splice(i, 1); a.done(); }
   }
+  strafe = 0;
+  lastPos.copy(pos);
   if (cam < 0 && !hiding && !vent && state !== 'cutscene') {
     const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + stick.y;
     const r = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + stick.x;
@@ -369,9 +381,11 @@ function update(dt) {
     const z = pos.z + (-Math.cos(yaw) * f - Math.sin(yaw) * r) * step;
     if (free(x, pos.z)) pos.x = x;
     if (free(pos.x, z)) pos.z = z;
+    strafe = THREE.MathUtils.clamp(r, -1, 1);
     // Lari terdengar oleh animatronik.
     if (state === 'night' && running && (f || r) && (noise -= dt) <= 0) { noise = .6; enemy.hear(pos, 24); }
   }
+  updateMotion(dt);
   let task = state === 'thirsty' ? 'Haus. Ambil air di dapur (E).' : '';
   if (state === 'night') {
     clock += dt * 240 / 360;
@@ -428,6 +442,11 @@ renderer.setAnimationLoop(t => {
     camera.position.copy(pos); camera.rotation.set(pitch, yaw, roll);
     if (!paused) height = THREE.MathUtils.damp(height, crouched ? 4.5 : 8.5, 10, dt);
     camera.position.y = (vent ? vent.y : hiding ? hiding.height : height) + eyeY;
+    const side = Math.cos(bobPhase) * bobAmp * .12;
+    camera.position.x += Math.cos(yaw) * side;
+    camera.position.z -= Math.sin(yaw) * side;
+    camera.position.y += (Math.abs(Math.sin(bobPhase)) - .5) * bobAmp * .28;
+    camera.rotation.z += tilt + Math.cos(bobPhase) * bobAmp * .006;
   }
   retro.render(scene, camera);
 });

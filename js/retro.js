@@ -8,19 +8,24 @@ export function createRetro(renderer) {
     type: THREE.HalfFloatType, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter,
   });
   const material = new THREE.ShaderMaterial({
-    uniforms: { map: { value: target.texture }, levels: { value: 12 } },
+    uniforms: { map: { value: target.texture }, levels: { value: 12 }, curve: { value: new THREE.Vector2(.045, .07) } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
     fragmentShader: `
-      uniform sampler2D map; uniform float levels; varying vec2 vUv;
+      uniform sampler2D map; uniform float levels; uniform vec2 curve; varying vec2 vUv;
       float bayer2(vec2 p) { p = floor(p); return fract(p.x / 2. + p.y * p.y * .75); }
       float bayer4(vec2 p) { return bayer2(.5 * p) * .25 + bayer2(p); }
       void main() {
-        vec3 c = texture2D(map, vUv).rgb;
+        // Layar cembung: distorsi barel seperti tabung CRT, tepi di luar layar jadi hitam.
+        vec2 p = vUv * 2. - 1.;
+        p *= 1. + curve * p.yx * p.yx;
+        if (max(abs(p.x), abs(p.y)) > 1.) { gl_FragColor = vec4(0., 0., 0., 1.); return; }
+        vec2 uv = p * .5 + .5;
+        vec3 c = texture2D(map, uv).rgb;
         c = pow(max(c / (1. + c * .35), 0.), vec3(1. / 2.2));          // highlight tidak jebol
         float l = dot(c, vec3(.2126, .7152, .0722));
         c = mix(vec3(l), c, .82);                                      // warna diredam
         c *= mix(vec3(.9, .98, 1.12), vec3(1.06, 1., .92), smoothstep(.05, .6, l)); // bayangan dingin, terang hangat
-        vec2 d = vUv - .5;
+        vec2 d = uv - .5;
         c *= 1. - smoothstep(.1, .6, dot(d, d)) * .65;                 // vignette
         // Posterize seperti whoisthat-: kurva .7 memberi bayangan lebih banyak tingkat, dither tipis.
         c = pow(max(c, 0.), vec3(.7));
