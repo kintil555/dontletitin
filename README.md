@@ -1,0 +1,12 @@
+# Don’t Let It In
+
+Game horor web (Three.js 0.186). Jalankan: `python3 -m http.server`, lalu buka http://localhost:8000.
+
+## Struktur
+- `index.html`: UI dan gaya
+- `js/main.js`: alur cerita, pemain, CCTV, senter UV, listrik
+- `js/enemy.js`: AI animatronik
+- `js/world.js`: tabrakan, pintu, pathfinding
+- `assets/grid.json`: grid tabrakan dari `rumah.glb` (buat ulang jika rumah berubah)
+
+Kredit model: lihat `assets/LICENSES.txt` (CC-BY-4.0).

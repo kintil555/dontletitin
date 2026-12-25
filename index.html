@@ -1,0 +1,21 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Don’t Let It In</title>
+<style>
+@font-face{font-family:VCR;src:url(assets/vcr.ttf)}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#ddd;font:16px VCR,monospace;user-select:none}
+canvas{display:block;image-rendering:pixelated}
+.full{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:0 10vw;background:#000;z-index:2;line-height:1.7}
+[hidden]{display:none!important}
+#story{color:#ffd35a;cursor:pointer;white-space:pre-line}
+#fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity 2s}
+#hud{position:fixed;top:12px;left:16px;right:16px;text-shadow:0 1px 4px #000;pointer-events:none;white-space:pre-line}
+#sub{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);width:min(760px,90%);text-align:center;text-shadow:0 1px 4px #000;pointer-events:none}
+#dot{position:fixed;left:50%;top:50%;width:4px;height:4px;background:#fff}
+button{font:inherit;color:#eee;background:none;border:0;border-bottom:1px solid #fff5;padding:12px 24px;cursor:pointer}
+body.cctv canvas{filter:grayscale(1) sepia(1) hue-rotate(60deg) contrast(1.3)}
+</style>
+<div id="hud"></div><div id="sub"></div><div id="dot"></div><div id="fade"></div>
+<div id="menu" class="full"><h1>DON’T LET IT IN</h1><button id="start" disabled>Memuat…</button><p>WASD jalan · mouse lihat · E interaksi · F senter UV · R cas senter · 1–6 kamera CCTV</p></div>
+<div id="story" class="full" hidden></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"}}</script>
+<script type="module" src="js/main.js"></script>
