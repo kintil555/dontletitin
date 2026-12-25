@@ -1,11 +1,12 @@
 // AI animatronik: patroli, curiga, menyelidiki suara, mengejar, mencari, dobrak pintu.
 import * as THREE from 'three';
-import { path, sight, inDoor, walkable } from './world.js';
+import { path, sight, inDoor, walkable, room } from './world.js';
 import { createRig } from './rig.js';
 
 const SPOTS = [[10, -20], [45, -20], [-10, -47], [50, -47], [10, 12], [45, 16], [-12, 10], [74, -15]];
 const FRAME = 1 / 12; // animasi patah-patah ala PS1
 const STAND = 4.6; // jarak ke tengah pintu saat mendobrak
+const SPEED = 3; // pengali kecepatan semua mode (turunkan bila terlalu sulit)
 const rand = (a, b) => a + Math.random() * (b - a);
 
 export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
@@ -21,7 +22,7 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
   const box = new THREE.Box3().setFromObject(model), k = 11 / (box.max.y - box.min.y);
   model.scale.multiplyScalar(k);
   model.position.y = -box.min.y * k;
-  const eye = new THREE.SpotLight(0xff2020, 600, 30, .4, .5, 1.2);
+  const eye = new THREE.SpotLight(0xff2020, 600, 60, .7, .5, 1.2);
   eye.position.set(0, 9.5, 1);
   eye.target.position.set(0, 4, 14);
   body.add(model);
@@ -30,7 +31,8 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
   model.traverse(o => { o.frustumCulled = false; }); // batas skinned mesh meleset saat lengan terentang
   const rig = createRig(model, body);
 
-  let level = { speed: 1, range: 24, stun: 6 };
+  let level = { speed: 1, range: 60, stun: 6 };
+  let playerRoom, moves; // pelacak pindah ruangan saat dikejar
   let mode, route, goal, wait, stun, bash, step, speed, heading, suspicion, repath, lost, checks, clock, frame, twitch, lastSpot, spin, lean;
   let alert, startleCd, swing, hits, struck, jerk, jerkT, scared;
   const headAt = new THREE.Vector3(), aimHead = new THREE.Vector3();
@@ -41,7 +43,7 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
   }
   function reset() {
     root.position.set(86, 0, -47.5);
-    mode = 'patrol'; route = []; goal = null; wait = 2; stun = bash = step = speed = suspicion = repath = lost = checks = clock = frame = twitch = spin = lean = 0;
+    mode = 'patrol'; route = []; goal = null; wait = 6; playerRoom = null; moves = 0; stun = bash = step = speed = suspicion = repath = lost = checks = clock = frame = twitch = spin = lean = 0;
     alert = startleCd = swing = hits = jerkT = scared = 0; struck = false; jerk = [0, 0, 0]; body.position.set(0, 0, 0);
     heading = -Math.PI / 2; lastSpot = -1; root.rotation.y = heading; body.rotation.set(0, 0, 0); play('idle');
   }
@@ -50,7 +52,7 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
   // Patroli: kadang sengaja mendekati daerah pemain.
   function patrol(player) {
     const order = SPOTS.map((s, i) => i).filter(i => i !== lastSpot);
-    if (Math.random() < .4) order.sort((a, b) => Math.hypot(SPOTS[a][0] - player.x, SPOTS[a][1] - player.z) - Math.hypot(SPOTS[b][0] - player.x, SPOTS[b][1] - player.z));
+    if (Math.random() < .7) order.sort((a, b) => Math.hypot(SPOTS[a][0] - player.x, SPOTS[a][1] - player.z) - Math.hypot(SPOTS[b][0] - player.x, SPOTS[b][1] - player.z));
     lastSpot = order[Math.random() < .4 ? 0 : Math.random() * order.length | 0];
     const [x, z] = SPOTS[lastSpot];
     go({ x, z }, 'patrol');
@@ -78,7 +80,7 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
       };
     }
     if (kind === 'alert') { // tersentak: kepala patah ke samping, rahang menganga
-      const [x, y, z] = twitching(dt, .3, .09), k = Math.min(1, (.9 - alert) * 5);
+      const [x, y, z] = twitching(dt, .3, .09), k = Math.min(1, (.3 - alert) * 15);
       return {
         spine: [-.18 * k, 0, 0], neck: [0, 0, .35 * k], head: [-.3 * k + x, y, .55 * k + z], jaw: [.8 * k, 0, 0],
         armL: [-.3 * k, 0, .7 * k], armR: [-.3 * k, 0, -.7 * k], earL: [x * 2, 0, 0], earR: [y * 2, 0, 0],
@@ -112,25 +114,26 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
   // Mendengar sesuatu: menjerit dan tersentak sebelum bergerak.
   function startle() {
     if (startleCd > 0) return;
-    startleCd = 8; alert = .9; jerkT = 0;
+    startleCd = 6; alert = .3; jerkT = 0;
     sfx('alert', root.position, { range: 130, gain: 1.2 });
   }
 
   return {
     root, reset,
     stun() { alert = 0; body.position.z = 0; stun = level.stun; mode = 'search'; route = []; checks = 2; suspicion = speed = 0; goal = { x: root.position.x, z: root.position.z }; play('idle'); },
-    setLevel(next) { level = next; },
+    setLevel(next) { level = next; eye.distance = next.range; },
     // true jika pemain di titik itu terlihat sekarang (jongkok lebih sulit dilihat)
     sees(player, crouched = false) {
       const p = root.position, dist = Math.hypot(player.x - p.x, player.z - p.z);
       const facing = (Math.sin(heading) * (player.x - p.x) + Math.cos(heading) * (player.z - p.z)) / (dist || 1);
       const range = level.range * (crouched ? .6 : 1);
-      return stun <= 0 && dist < range && (facing > .75 || dist < (crouched ? 4.5 : 7)) && sight(p, player);
+      return stun <= 0 && dist < range && (facing > .25 || dist < (crouched ? 6 : 12)) && sight(p, player);
     },
     // Suara: diselidiki kalau cukup dekat dan dia tidak sedang mengejar.
     // running = suara lari, langsung dihampiri sambil berlari.
     hear(point, radius, running = false) {
       if (stun > 0 || mode === 'chase') return false;
+      radius *= 1.5;
       if (Math.hypot(point.x - root.position.x, point.z - root.position.z) > radius) return false;
       if (running) { if (mode !== 'rush') startle(); go(point, 'rush'); return true; }
       if (mode === 'rush') return true; // suara pelan tidak mengalihkan dari suara lari
@@ -180,12 +183,12 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
 
       // Curiga naik bertahap; makin dekat makin cepat ketahuan.
       const seen = !hidden && this.sees(player, crouched);
-      suspicion = THREE.MathUtils.clamp(suspicion + dt * (seen ? (dist < 10 ? 4 : crouched ? .8 : 1.6) : -.4), 0, 1);
+      suspicion = THREE.MathUtils.clamp(suspicion + dt * (seen ? (dist < 20 ? 12 : crouched ? 2.4 : 5) : -.4), 0, 1);
       if (seen && (suspicion >= 1 || mode === 'chase')) {
         if (mode !== 'chase') { sfx('door_open', p); repath = 0; }
-        mode = 'chase'; lost = 0; goal = { x: player.x, z: player.z };
+        mode = 'chase'; lost = moves = 0; playerRoom = room(player);
       }
-      if (hidden && mode === 'chase') { mode = 'search'; checks = 3; route = goal ? path(p, goal) : []; }
+      if (hidden && mode === 'chase') { mode = 'search'; checks = 5; route = goal ? path(p, goal) : []; }
 
       if (alert > 0 && mode !== 'chase' && goal) {
         alert -= dt; speed = 0; play('idle');
@@ -196,10 +199,21 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
       }
       alert = 0;
 
+      // Kejaran tidak pernah berhenti sendiri. Lolos hanya dengan sembunyi, atau saat tak terlihat
+      // masuk ke satu ruangan lalu pindah lagi ke ruangan lain.
       if (mode === 'chase') {
-        if (!seen) lost += dt;
-        if ((repath -= dt) <= 0) { repath = .4; route = path(p, goal); }
-        if (lost > 1 && !route.length) { mode = 'search'; checks = 3; wait = 1.5; }
+        const now = room(player);
+        if (seen) { lost = moves = 0; playerRoom = now; }
+        else {
+          lost += dt;
+          if (now !== playerRoom) { playerRoom = now; moves++; }
+        }
+        if (moves >= 2 && lost > 2) { mode = 'search'; checks = 4; wait = .5; suspicion = 0; route = path(p, goal); }
+        else {
+          goal = { x: player.x, z: player.z };
+          if ((repath -= dt) <= 0) { repath = .2; route = path(p, goal); }
+          if (!route.length && walkable(p, goal)) route = [goal];
+        }
       }
 
       // Berdiri menatap arah pemain saat mulai curiga.
@@ -217,7 +231,7 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
       if (!route.length && mode !== 'chase') {
         if (mode === 'rush') { mode = 'investigate'; wait = 0; }
         speed = 0; play('idle');
-        if (wait <= 0) wait = mode === 'investigate' ? 3 : rand(1.5, 3.5);
+        if (wait <= 0) wait = mode === 'investigate' ? 1 : rand(.5, 1.2);
         wait -= dt;
         spin = THREE.MathUtils.damp(spin, Math.cos(clock * 2.2) * 1.6, 4, dt);
         heading += spin * dt;
@@ -225,7 +239,7 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
         if ((twitch -= dt) <= 0) { twitch = rand(.6, 2); lean = rand(-.18, .18); }
         animate(dt, .6);
         if (wait > 0) return false;
-        if (mode === 'investigate') { mode = 'search'; checks = 2; }
+        if (mode === 'investigate') { mode = 'search'; checks = 4; }
         if (mode === 'search' && checks-- > 0 && goal) {
           route = path(p, { x: goal.x + rand(-10, 10), z: goal.z + rand(-10, 10) });
         } else patrol(player);
@@ -240,11 +254,11 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
       const running = mode === 'chase' || mode === 'rush';
       // Titik yang terlalu dekat tidak dipakai untuk arah hadap (sudutnya melompat-lompat).
       const aimAt = route.length > 1 && Math.hypot(next.x - p.x, next.z - p.z) < .8 ? route[1] : next;
-      const off = turn(Math.atan2(aimAt.x - p.x, aimAt.z - p.z), running ? 5 : 2.8, dt);
+      const off = turn(Math.atan2(aimAt.x - p.x, aimAt.z - p.z), running ? 15 : 9, dt);
       root.rotation.y = heading;
       if (door?.closed) { // dobrak: beberapa hantaman sampai pintu terbanting terbuka (tidak jebol)
         speed = 0; play('idle');
-        const [x0, x1, z0, z1] = door.box, rate = mode === 'chase' ? 1 : .85;
+        const [x0, x1, z0, z1] = door.box, rate = mode === 'chase' ? 3 : 2.5;
         const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, alongX = x1 - x0 < z1 - z0;
         // Berdiri pada jarak tetap tegak lurus pintu supaya telinga dan cakar tidak menembus.
         const sx = alongX ? cx + Math.sign(p.x - cx) * STAND : cx, sz = alongX ? cz : cz + Math.sign(p.z - cz) * STAND;
@@ -256,7 +270,7 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
         // Mundur saat ancang-ancang; maju sedikit saja saat menghantam supaya tidak menembus daun pintu.
         const lunge = swing < .55 ? -1.2 * THREE.MathUtils.smoothstep(swing, 0, .5) : swing < .68 ? -1.2 + (swing - .55) / .13 * 1.4 : .2 * (1 - (swing - .68) / .32);
         body.position.z = lunge; body.rotation.x = 0; body.rotation.z = 0;
-        animate(dt, 2, 'bash');
+        animate(dt, 4, 'bash');
         if (!struck && swing >= .68) {
           struck = true;
           const burst = ++hits >= (mode === 'chase' ? 5 : 6);
@@ -267,16 +281,21 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
         return false;
       }
       swing = hits = 0; struck = false;
-      const top = (running ? 10 : mode === 'patrol' ? 4 : 5.5) * level.speed;
-      const aim = off > 1.3 ? .5 : top * (1 - off / 3);
-      speed += THREE.MathUtils.clamp(aim - speed, -30 * dt, (running ? 14 : 5) * dt);
-      const move = speed * dt, gap = Math.hypot(next.x - p.x, next.z - p.z);
-      if (gap <= move) { p.x = next.x; p.z = next.z; route.shift(); }
-      else { p.x += (next.x - p.x) / gap * move; p.z += (next.z - p.z) / gap * move; }
+      const top = (running ? 10 : mode === 'patrol' ? 4 : 5.5) * level.speed * SPEED;
+      const aim = off > 1.3 ? top * .35 : top * (1 - off / 3);
+      speed += THREE.MathUtils.clamp(aim - speed, -90 * dt, (running ? 42 : 15) * dt);
+      // Sisa jarak diteruskan ke titik berikutnya supaya kecepatan tinggi tidak tertahan per frame.
+      let move = speed * dt;
+      while (move > 0 && route.length) {
+        const n = route[0], gap = Math.hypot(n.x - p.x, n.z - p.z);
+        if (inDoor(n.x, n.z, 1.2)?.closed) break;
+        if (gap <= move) { p.x = n.x; p.z = n.z; route.shift(); move -= gap; }
+        else { p.x += (n.x - p.x) / gap * move; p.z += (n.z - p.z) / gap * move; move = 0; }
+      }
       body.rotation.x = THREE.MathUtils.damp(body.rotation.x, running ? .14 : 0, 6, dt);
       play(running ? 'run' : 'walk');
-      animate(dt, THREE.MathUtils.clamp(speed / (running ? 7 : 4.5), .4, 1.9), running ? 'run' : 'walk');
-      if ((step -= dt) <= 0) { step = running ? .4 : .75; sfx('walk', p, running ? { gain: 1.5, range: 90, rate: .85 } : { range: 60 }); }
+      animate(dt, THREE.MathUtils.clamp(speed / (running ? 12 : 8), .6, 2.8), running ? 'run' : 'walk');
+      if ((step -= dt) <= 0) { step = running ? .22 : .4; sfx('walk', p, running ? { gain: 1.5, range: 90, rate: .85 } : { range: 60 }); }
       return false;
     },
   };

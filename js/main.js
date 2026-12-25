@@ -11,6 +11,7 @@ import { createDoors } from './door.js';
 import { createItems } from './items.js';
 import { createAudio } from './audio.js';
 import { createHandheld } from './handheld.js';
+import { createMonitor } from './monitor.js';
 
 const $ = id => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer();
@@ -45,15 +46,15 @@ camera.add(glow);
 const uv = new THREE.SpotLight(0x7a2bff, 0, 40, .5, .4, 1);
 uv.position.set(.5, -.5, 0); uv.target.position.set(0, 0, -10);
 camera.add(uv, uv.target);
-// Lampu inframerah CCTV: redup, hanya menyala saat melihat kamera (intensitas 0 supaya shader tidak dikompilasi ulang).
-const irLight = new THREE.SpotLight(0xffffff, 0, 60, 1, .9, 1);
-irLight.target.position.set(0, 0, -10);
-camera.add(irLight, irLight.target);
+// Senter biasa (putih); sinar UV baru ada setelah rangka UV dirakit.
+const beam = new THREE.SpotLight(0xfff0d8, 0, 60, .42, .5, 1);
+beam.position.set(.5, -.5, 0); beam.target.position.set(0, 0, -10);
+camera.add(beam, beam.target);
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const load = n => loader.loadAsync(`assets/${n}.glb`);
-const [{ scene: house }, { scene: bonnie, animations }, { scene: torch }, { scene: fusebox }] =
-  await Promise.all(['rumah', 'bonnie', 'flashlight', 'fusebox'].map(load));
+const [{ scene: house }, { scene: bonnie, animations }, { scene: torch }, { scene: fusebox }, { scene: uvframe }] =
+  await Promise.all(['rumah', 'bonnie', 'flashlight', 'fusebox', 'uvframe'].map(load));
 scene.add(house);
 house.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
 // Karpet tipis tidak perlu membuat bayangan (mencegah bintik pada lantai).
@@ -95,6 +96,10 @@ function fit(model, size) {
 const hand = fit(torch, .7); hand.position.set(.55, -.45, -1); hand.rotation.y = Math.PI / 2; camera.add(hand);
 const FUSE = { x: 2, z: -53 };
 const fuse = fit(fusebox, 4); fuse.position.set(FUSE.x, 7, -53.7); fuse.rotation.y = Math.PI / 2; scene.add(fuse);
+
+// Rangka UV di atas meja komputer. Sedikit berpendar supaya terlihat dalam gelap.
+uvframe.traverse(o => { if (o.material) { o.material.emissive.set(0x3a1080); o.material.emissiveIntensity = .5; } });
+const frame = fit(uvframe, .9); frame.position.set(28.7, 3.85, 14.3); scene.add(frame);
 
 // Layar TV: peringatan biru
 const tvCanvas = Object.assign(document.createElement('canvas'), { width: 512, height: 288 });
@@ -155,12 +160,14 @@ const items = createItems(house, scene, {
     if (first && state === 'night') enemy.lure(p.clone());
   },
 });
+const monitor = createMonitor(renderer, scene, house);
 // Vertex goyang hanya untuk animatronik: pada rumah, snapping merusak depth dan membuat poligon berkedip.
 ps1(bonnie);
 
 const keys = new Set();
 const pos = new THREE.Vector3(14, 8.5, 9);
 let yaw = 0, pitch = 0, state = 'menu', cam = -1, flashes = 2, flashT = 0, charge = 0, power = true, clock = 120, subT = 0;
+let uvReady = false, lit = false, sit = 0; // sit: 0 berdiri .. 1 duduk menatap monitor
 let paused = false, hiding = null, exposed = false, eyeY = 0, roll = 0;
 let crouched = false, vent = null, height = 8.5, noise = 0;
 const vel = new THREE.Vector2(); // kecepatan pemain (x, z), punya momentum
@@ -203,9 +210,9 @@ const look = (dx, dy) => {
 
 function startNight() {
   state = 'night'; enemy.setLevel(LEVELS[settings.diff]); enemy.reset(); enemy.root.visible = true;
-  tv.visible = true; drawTV(['TUTUP PINTU', 'GUNAKAN SINAR UV', 'ALIHKAN PERHATIANNYA']);
+  tv.visible = true; drawTV(['TUTUP PINTU', 'RAKIT SENTER UV', 'ALIHKAN PERHATIANNYA']);
   settings.night = true; save();
-  say('Pergi ke ruang komputer dan periksa CCTV. Tutup semua pintu!', 8);
+  say('Rakit senter UV di meja komputer, lalu periksa CCTV. Tutup semua pintu!', 8);
   lock();
 }
 
@@ -357,23 +364,36 @@ function interact() {
   if (pickItem()) return;
   if (HIDES.some(([, x, z]) => near(x, z, 4.5))) return hide();
   if (near(FUSE.x, FUSE.z) && !power) { power = true; return say('Listrik menyala lagi.'); }
-  if (near(31, 11)) power ? setCam(0) : say('Listrik mati. Benerin sekring di lorong.');
+  if (near(31, 11, 8)) {
+    if (!uvReady) {
+      uvReady = true; frame.visible = false; sfx('door_close', null, { rate: 2 });
+      return say('Rangka UV terpasang di senter. [F] tembak UV, [V] lampu biasa.', 6);
+    }
+    power ? setCam(0) : say('Listrik mati. Benerin sekring di lorong.');
+  }
 }
 
 function setCam(i) {
   cam = i;
   doorSys.release();
-  retro.setIR(i >= 0);
-  irLight.intensity = i >= 0 ? 14 : 0;
   hand.visible = i < 0;
+  $('dot').hidden = i >= 0;
+  if (i >= 0) return monitor.show(`CAM ${i + 1} ${CAMS[i][0].toUpperCase()}`);
+}
+
+function toggleLight() {
+  if (paused || !playing() || cam >= 0 || hiding || vent) return;
+  lit = !lit;
+  sfx('door_close', null, { gain: .3, rate: 3 });
 }
 
 function flash() {
+  if (!uvReady) return toggleLight();
   if (paused || !playing() || state !== 'night' || cam >= 0 || hiding || vent || flashT > 0) return;
   if (!flashes) return say('Baterai senter UV habis. Cas di ruang komputer (tahan R).');
   flashes--; flashT = .6;
   const p = enemy.root.position, dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz);
-  if (d < 25 && (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / d > .85 && sight(pos, p)) {
+  if (d < 30 && (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / d > .85 && sight(pos, p)) {
     enemy.stun(); say('Dia buta sejenak. LARI!');
   }
 }
@@ -383,6 +403,7 @@ function press(code, key = '') {
   if (paused || !playing()) return;
   if (code === 'KeyE') interact();
   if (code === 'KeyF') flash();
+  if (code === 'KeyV') toggleLight();
   if (code === 'KeyG') throwItem();
   if (code === 'KeyC') toggleCrouch();
   if (cam >= 0) {
@@ -399,7 +420,7 @@ const stick = { x: 0, y: 0 };
 initTouch({ stick, keys, press, look });
 
 async function end(win) {
-  state = 'end'; setCam(-1); doorSys.release(); renderer.domElement.style.filter = ''; document.exitPointerLock?.();
+  state = 'end'; setCam(-1); sit = 0; monitor.hide(); doorSys.release(); renderer.domElement.style.filter = ''; document.exitPointerLock?.();
   if (win) { settings.night = false; save(); }
   else {
     await jumpscare();
@@ -425,7 +446,7 @@ function scareDir(from) {
 }
 function jumpscare() {
   if (hiding) { pos.copy(hiding.back); hiding = null; } // diseret keluar dari persembunyian
-  hand.visible = false; items.show(false); uv.intensity = 0;
+  hand.visible = false; items.show(false); uv.intensity = beam.intensity = 0;
   $('hud').textContent = $('sub').textContent = ''; $('dot').hidden = true;
   const eyePos = new THREE.Vector3(pos.x, 8, pos.z), dir = scareDir(pos);
   sfx('jumpscare', null, { gain: 1.3 });
@@ -500,7 +521,7 @@ function update(dt) {
   if (state === 'night') {
     clock += dt * 240 / 360;
     if (clock >= 360) return end(true);
-    const charging = keys.has('KeyR') && power && flashes < 2 && near(31, 11);
+    const charging = keys.has('KeyR') && uvReady && power && flashes < 2 && near(31, 11);
     charge = charging ? charge + dt : 0;
     if (charge >= 4) {
       charge = 0; flashes = 2;
@@ -511,8 +532,8 @@ function update(dt) {
     const target = hiding ? hiding.back : pos;
     if (enemy.update(dt, target, hiding && !exposed, crouched)) return end(false);
     const hh = String(clock / 60 | 0).padStart(2, '0'), mm = String(clock % 60 | 0).padStart(2, '0');
-    task = `${hh}.${mm}   UV: ${flashes}/2${items.held ? `   Pegang: ${items.held.label}` : ''}${charging ? `   Mengecas ${charge * 25 | 0}%` : ''}\n` +
-      (power ? 'Awasi CCTV (E di komputer). Tutup pintu.' : 'LISTRIK MATI. Cari kotak sekring di lorong.');
+    task = `${hh}.${mm}   ${uvReady ? `UV: ${flashes}/2` : 'Senter biasa'}${items.held ? `   Pegang: ${items.held.label}` : ''}${charging ? `   Mengecas ${charge * 25 | 0}%` : ''}\n` +
+      (power ? (uvReady ? 'Awasi CCTV (E di komputer). Tutup pintu.' : 'Rakit senter UV di meja komputer (E).') : 'LISTRIK MATI. Cari kotak sekring di lorong.');
   }
   items.update(dt);
   items.show(cam < 0 && !hiding && !vent && state !== 'cutscene');
@@ -542,11 +563,15 @@ renderer.setAnimationLoop(t => {
   // Sesekali berkedip supaya ruangan terasa hidup.
   lamp.intensity = !power ? 0 : Math.sin(t * .0013) > .97 && Math.sin(t * .09) > 0 ? 35 : 80;
   ambient.intensity = power ? .18 : .1;
-  if (cam >= 0) {
-    const [name, x, z, tx, tz] = CAMS[cam];
-    camera.position.set(x, 14, z); camera.lookAt(tx, 3, tz);
-    $('hud').textContent += `\nCAM ${cam + 1}: ${name}   [1–6] ganti · [E] keluar`;
-  } else {
+  if (cam >= 0) monitor.update(paused ? 0 : dt, CAMS[cam]);
+  // Duduk/berdiri halus; monitor tetap menyala sampai kamera benar-benar menjauh.
+  if (!paused) sit = THREE.MathUtils.damp(sit, cam >= 0 ? 1 : 0, 5, dt);
+  if (cam < 0 && sit < .02) { sit = 0; monitor.hide(); }
+  beam.intensity = lit && cam < 0 && !hiding && !vent && state !== 'cutscene' ? 130 : 0;
+  const fov = THREE.MathUtils.lerp(58, monitor.fov(camera.aspect), sit * sit);
+  if (Math.abs(camera.fov - fov) > .01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  if (cam >= 0 && !paused) $('hud').textContent += `\n[1–6] ganti kamera · [E] berdiri`;
+  {
     camera.position.copy(pos); camera.rotation.set(pitch, yaw, roll);
     // Pegas: badan turun/naik lalu sedikit membal, tidak berhenti kaku.
     if (!paused) {
@@ -571,6 +596,16 @@ renderer.setAnimationLoop(t => {
     });
     // Senter ikut tertinggal sedikit saat menoleh, supaya terasa dipegang tangan (posisi dasar diatur updateMotion).
     if (!paused) { hand.rotation.y = Math.PI / 2 + sway.handYaw; hand.rotation.z = -sway.handPitch; }
+  }
+  if (sit > 0) {
+    const s = sit * sit * (3 - 2 * sit), seat = monitor.seat, to = monitor.center;
+    const face = Math.atan2(seat.x - to.x, seat.z - to.z), from = camera.rotation.y;
+    camera.position.lerp(seat, s);
+    camera.rotation.set(
+      THREE.MathUtils.lerp(camera.rotation.x, Math.atan2(to.y - seat.y, Math.hypot(to.x - seat.x, to.z - seat.z)), s),
+      from + Math.atan2(Math.sin(face - from), Math.cos(face - from)) * s,
+      camera.rotation.z * (1 - s),
+    );
   }
   retro.setEffects(settings.light);
   retro.setLamp(lamp);

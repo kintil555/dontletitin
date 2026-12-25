@@ -7,9 +7,9 @@ try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY))); } catch {}
 export const save = () => { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch {} };
 
 export const LEVELS = {
-  easy: { speed: .8, range: 18, stun: 8 },
-  normal: { speed: 1, range: 24, stun: 6 },
-  hard: { speed: 1.2, range: 30, stun: 4 },
+  easy: { speed: .8, range: 45, stun: 8 },
+  normal: { speed: 1, range: 60, stun: 6 },
+  hard: { speed: 1.2, range: 80, stun: 4 },
 };
 
 export const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -54,7 +54,7 @@ export function initTouch({ stick, keys, press, look }) {
   const area = $('touch'), pointers = new Map();
   area.hidden = false;
   const buttons = [['E', 'KeyE', 16, 16], ['F', 'KeyF', 90, 16], ['G', 'KeyG', 16, 90], ['R', 'KeyR', 90, 90],
-    ['◀', 'ArrowLeft', 16, 180], ['▶', 'ArrowRight', 90, 180], ['II', 'KeyP', 16, 260], ['C', 'KeyC', 90, 260]];
+    ['◀', 'ArrowLeft', 16, 180], ['▶', 'ArrowRight', 90, 180], ['II', 'KeyP', 16, 260], ['C', 'KeyC', 90, 260], ['V', 'KeyV', 16, 340]];
   for (const [label, code, right, bottom] of buttons) {
     const b = document.createElement('button');
     b.textContent = label; b.style.cssText = `right:${right}px;bottom:${bottom}px`;

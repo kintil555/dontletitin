@@ -14,6 +14,10 @@ export const doors = [
 export const inDoor = (x, z, pad = 0) => doors.find(({ box: [a, b, c, d] }) =>
   x > a - pad && x < b + pad && z > c - pad && z < d + pad);
 
+// Nama ruangan dari posisi (dipakai AI untuk tahu pemain sudah pindah ruangan).
+export const room = ({ x, z }) => z < -39 ? 'lorong' : x >= 63 ? 'belakang' : z < -1 ? 'keluarga'
+  : x < -3 ? 'dapur' : x < 24 ? 'kamar' : 'komputer';
+
 export function free(x, z, r = .7) {
   for (const dx of [-r, 0, r]) for (const dz of [-r, 0, r]) if (wall(x + dx, z + dz)) return false;
   return !inDoor(x, z, r)?.closed;
