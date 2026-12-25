@@ -477,7 +477,7 @@ function update(dt) {
     const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + stick.y;
     const r = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + stick.x;
     const running = keys.has('ShiftLeft') && !crouched;
-    const step = (crouched ? 4.5 : running ? 13 : 9) * dt / Math.max(1, Math.hypot(f, r));
+    const step = (crouched ? 4.5 : running ? 9 * 1.1 : 9) * dt / Math.max(1, Math.hypot(f, r));
     // Kecepatan mengejar target: cepat saat mulai jalan, lebih lambat saat berhenti (meluncur sedikit).
     const rate = f || r ? 9 : 5, blend = 1 - Math.exp(-rate * dt), top = dt ? step / dt : 0;
     vel.x += ((-Math.sin(yaw) * f + Math.cos(yaw) * r) * top - vel.x) * blend;
