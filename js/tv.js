@@ -24,7 +24,20 @@ export function createTV(house, scene) {
   light.position.set((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, box.max.z + 1.5);
   scene.add(light);
 
+  // Semut TV: digambar kecil lalu diperbesar supaya murah.
+  const snow = Object.assign(document.createElement('canvas'), { width: 96, height: 54 });
+  const pen = snow.getContext('2d'), pixels = pen.createImageData(snow.width, snow.height);
+
   return {
+    static() {
+      const d = pixels.data;
+      for (let i = 0; i < d.length; i += 4) { d[i] = d[i + 1] = d[i + 2] = Math.random() * 255; d[i + 3] = 255; }
+      pen.putImageData(pixels, 0, 0);
+      const g = canvas.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.drawImage(snow, 0, 0, canvas.width, canvas.height);
+      texture.needsUpdate = true;
+    },
     get visible() { return mesh.material === on; },
     set visible(value) { mesh.material = value ? on : off; light.intensity = value ? 4 : 0; },
     draw(lines) {

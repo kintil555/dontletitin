@@ -172,6 +172,12 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
       go(point, 'investigate');
       return true;
     },
+    // Desis TV: mengalihkan perhatian, kecuali dia sedang mengejar atau mendatangi persembunyian.
+    distract(point) {
+      if (stun > 0 || mode === 'chase' || mode === 'hunt') return false;
+      suspicion = 0; startle(); go(point, 'investigate');
+      return true;
+    },
     lure(target) { if (stun <= 0 && mode !== 'hunt') { suspicion = 0; startle(); go(target, 'investigate'); } },
     // Jumpscare: kepala diletakkan tepat di depan kamera (at = mata pemain, dir = arah pandang datar).
     scare(dt, at, dir) {

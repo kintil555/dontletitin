@@ -132,6 +132,11 @@ function initAudio() {
 const sfx = (name, at, opts) => audio.play(name, at, opts);
 
 let shake = 0, scare = null, aimT = 0, voice = null;
+const HOLD = 22, RECOVER = 10; // detik: kuat menahan napas di persembunyian, pulih penuh di luar
+let air = 1, breathT = 0;
+const TV_AT = { x: 34, z: -36 }, TV_NOISE = 5, TV_GAP = [45, 90]; // detik; jeda minimum mencegah desis beruntun
+const TV_HINT = ['SHUT THE DOORS', 'BUILD A UV LIGHT', 'DISTRACT IT'];
+let tvWait = 0, tvNoise = 0, tvFrame = 0, hiss = null;
 const enemy = createEnemy(scene, bonnie, animations, {
   sfx,
   bashDoor(door, burst) {
@@ -221,7 +226,8 @@ const look = (dx, dy) => {
 
 function startNight() {
   state = 'night'; enemy.setLevel(LEVELS[settings.diff]); enemy.reset(); enemy.show(true);
-  tv.visible = true; tv.draw(['SHUT THE DOORS', 'BUILD A UV LIGHT', 'DISTRACT IT']);
+  tv.visible = true; tv.draw(TV_HINT);
+  tvWait = THREE.MathUtils.randFloat(30, 50); stopHiss();
   settings.night = true; save();
   say('Rakit senter UV di meja komputer, lalu periksa CCTV. Tutup semua pintu!', 8);
   lock();
@@ -369,6 +375,40 @@ function throwItem() {
   items.throwHeld(camera, pos);
 }
 
+function stopHiss() {
+  hiss?.stop(); hiss = null; tvNoise = 0;
+}
+// Sesekali TV mendesis keras: animatronik terpancing memeriksanya.
+function updateTV(dt) {
+  if (tvNoise > 0) {
+    if ((tvNoise -= dt) <= 0) { stopHiss(); tv.draw(TV_HINT); }
+    else if ((tvFrame -= dt) <= 0) { tvFrame = 1 / 15; tv.static(); }
+    return;
+  }
+  if ((tvWait -= dt) > 0) return;
+  tvWait = THREE.MathUtils.randFloat(...TV_GAP); tvNoise = TV_NOISE; tvFrame = 0;
+  hiss = sfx('static', TV_AT, { through: true, range: 110 });
+  enemy.distract(TV_AT);
+  say('TV berdesis keras…', 3);
+}
+// Terlalu lama sembunyi membuat sesak: napas makin berat, lalu tersedak keluar dan terdengar.
+function updateBreath(dt) {
+  const before = air;
+  air = THREE.MathUtils.clamp(air + dt / (hiding ? -HOLD : RECOVER), 0, 1);
+  $('choke').style.opacity = THREE.MathUtils.clamp((.65 - air) / .55, 0, 1);
+  if (!hiding) return;
+  if (before >= .45 && air < .45) say('Sesak… napasmu hampir habis.', 3);
+  if (air < .65 && (breathT -= dt) <= 0) {
+    breathT = .8 + air * 2.5; // makin sesak, makin cepat
+    sfx('breath', null, { gain: 1.3 - air });
+  }
+  if (air > 0) return;
+  hide();
+  sfx('gasp', null, { gain: 1.4 });
+  enemy.hear(pos, 30, true);
+  say('Kamu tersedak dan megap-megap keluar!', 4);
+}
+
 function setHiding(value) {
   hiding = value;
   $('blanket').toggleAttribute('hidden', !value);
@@ -378,6 +418,7 @@ function hide(chosen) {
   if (hiding) { pos.copy(hiding.back); setHiding(null); hand.visible = true; return say('Kamu keluar.'); }
   const spot = chosen ?? HIDES.find(([, x, z]) => near(x, z, 4.5));
   if (!spot) return false;
+  if (air < .35) return say('Masih ngos-ngosan. Atur napas dulu.', 2);
   const [name, x, z, h, look] = spot;
   // Sudah keburu terlihat = ketahuan: langsung diterkam, atau dia pura-pura mencari dulu. Kalau belum, aman.
   const caught = state === 'night' && enemy.noticed(pos, crouched), drama = Math.random() < .5;
@@ -597,6 +638,7 @@ function touchContext() {
 
 async function end(win) {
   state = 'end'; setCam(-1); touch?.update({}); $('blanket').setAttribute('hidden', ''); focus.set(null); voice?.stop(); sit = 0; monitor.hide(); doorSys.release(); renderer.domElement.style.filter = ''; document.exitPointerLock?.();
+  stopHiss(); $('choke').style.opacity = 0;
   if (win) { settings.night = false; save(); }
   else {
     await jumpscare();
@@ -635,6 +677,7 @@ function resetNight() {
   pos.set(14, 8.5, 9); lastPos.copy(pos); vel.set(0, 0);
   yaw = prevYaw = lastYaw = 0; pitch = prevPitch = 1.1; leadYaw = leadPitch = 0;
   flashes = 2; flashT = charge = noise = subT = shake = sit = 0; flashHit = false;
+  air = 1; breathT = 0; stopHiss(); $('choke').style.opacity = 0;
   clock = 120; power = true; uvReady = lit = crouched = false; frame.visible = true;
   cam = -1; hiding = vent = null; setHiding(null);
   height = 8.5; heightVel = bobPhase = bobAmp = tilt = strafe = walk = 0; eyeY = -5; roll = .5;
@@ -729,7 +772,10 @@ function update(dt) {
     strafe = THREE.MathUtils.clamp(r, -1, 1);
     walk = f < -.3 ? -1 : f > .3 ? 1 : 0;
     // Lari terdengar oleh animatronik.
-    if (state === 'night' && running && (f || r) && (noise -= dt) <= 0) { noise = .6; enemy.hear(pos, 30, true); }
+    if (state === 'night' && running && (f || r) && (noise -= dt) <= 0) {
+      noise = .6; // jangkauan nyata ×1,5: 30 bila terlihat lurus, ±20 bila terhalang dinding/pintu
+      enemy.hear(pos, sight(enemy.root.position, pos) ? 20 : 13, true);
+    }
   } else vel.set(0, 0); // sembunyi, ventilasi, CCTV, cutscene: momentum hilang
   updateMotion(dt);
   if (hiding || vent) doorSys.release();
@@ -745,12 +791,15 @@ function update(dt) {
       if (Math.random() < .6) { power = false; setCam(-1); say('CKLEK! Listrik anjlok. Benerin sekring di lorong.', 6); }
       else say('Senter UV penuh.');
     }
+    updateTV(dt);
+    updateBreath(dt);
     // Di depan komputer tidak berarti aman: dia tetap bisa melihatmu.
     const target = hiding ? hiding.back : pos;
     if (enemy.update(dt, target, !!hiding, crouched)) return end(false);
     const hh = String(clock / 60 | 0).padStart(2, '0'), mm = String(clock % 60 | 0).padStart(2, '0');
     task = `${hh}.${mm}   ${uvReady ? `UV: ${flashes}/2` : 'Senter biasa'}${items.held ? `   Pegang: ${items.held.label}` : ''}${charging ? `   Mengecas ${charge * 25 | 0}%` : ''}\n` +
-      (power ? (uvReady ? 'Awasi CCTV di komputer. Tutup pintu.' : 'Rakit senter UV di meja komputer.') : 'LISTRIK MATI. Cari kotak sekring di lorong.');
+      (power ? (uvReady ? 'Awasi CCTV di komputer. Tutup pintu.' : 'Rakit senter UV di meja komputer.') : 'LISTRIK MATI. Cari kotak sekring di lorong.') +
+      (hiding ? `\nNapas: ${Math.ceil(air * 100)}%` : '');
   }
   items.update(dt);
   items.show(cam < 0 && !hiding && !vent && state !== 'cutscene');
