@@ -7,6 +7,7 @@ import { settings, save, LEVELS, initAmbience, initTouch, initMenu, isTouch } fr
 import { createRetro, ps1, retroTextures } from './retro.js';
 import { confineLamp } from './light.js';
 import { createVents, VENTS } from './vent.js';
+import { createDoors } from './door.js';
 
 const $ = id => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer();
@@ -45,9 +46,6 @@ scene.add(house);
 house.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
 // Karpet tipis tidak perlu membuat bayangan (mencegah bintik pada lantai).
 house.traverse(o => { if (o.material?.name === 'galicho') o.castShadow = false; });
-const doorNodes = doors.map(d => house.getObjectByName(d.node)?.children.find(c => /^Door\d*$/.test(c.name)));
-const doorRest = doorNodes.map(n => n?.rotation.y ?? 0);
-
 // Skala otomatis: sisi terpanjang model = size
 function fit(model, size) {
   const box = new THREE.Box3().setFromObject(model), dim = box.getSize(new THREE.Vector3());
@@ -106,6 +104,18 @@ function sfx(name, dist = 0, at) {
 const enemy = createEnemy(scene, bonnie, animations, sfx);
 enemy.root.visible = false;
 const vents = createVents(house);
+const doorSys = createDoors(house, {
+  onMove(d, before) {
+    lamp.shadow.needsUpdate = true;
+    if (before === 0) sfx('door_open', doorDist(d), doorAt(d)); // kerit saat mulai dibuka
+  },
+  onShut(d, speed) {
+    sfx('door_close', speed > 2.5 ? 0 : doorDist(d), doorAt(d));
+    if (speed > 2.5 && state === 'night') enemy.hear(doorAt(d), 40); // bantingan terdengar animatronik
+  },
+});
+const doorAt = d => ({ x: (d.box[0] + d.box[1]) / 2, z: (d.box[2] + d.box[3]) / 2 });
+const doorDist = d => Math.hypot(pos.x - doorAt(d).x, pos.z - doorAt(d).z);
 await Promise.all([house, bonnie, torch, fusebox].map(m => retroTextures(m).catch(e => console.warn('Tekstur retro dilewati:', e))));
 // Vertex goyang hanya untuk animatronik: pada rumah, snapping merusak depth dan membuat poligon berkedip.
 ps1(bonnie);
@@ -115,7 +125,7 @@ const pos = new THREE.Vector3(14, 8.5, 9);
 let yaw = 0, pitch = 0, state = 'menu', cam = -1, flashes = 2, flashT = 0, charge = 0, power = true, clock = 120, subT = 0;
 let paused = false, hiding = null, exposed = false, ammo = 3, flight = null, eyeY = 0, roll = 0;
 let crouched = false, vent = null, height = 8.5, noise = 0;
-let bobPhase = 0, bobAmp = 0, tilt = 0, strafe = 0, lastYaw = 0;
+let walk = 0, bobPhase = 0, bobAmp = 0, tilt = 0, strafe = 0, lastYaw = 0;
 const lastPos = pos.clone(), handRest = hand.position.clone();
 const HIDES = [ // [nama, x, z, tinggi kamera, arah pandang]
   ['kolong kasur', 11, 17, 2.2, -Math.PI / 2], ['lemari', 17, 14, 7, Math.PI / 2],
@@ -141,11 +151,12 @@ const lock = () => { if (!isTouch) renderer.domElement.requestPointerLock?.()?.c
 const playing = () => (state === 'thirsty' || state === 'night') && $('story').hidden;
 function setPause(on) {
   if (on && !playing()) return;
-  paused = on; keys.clear(); $('pause').hidden = !on;
+  paused = on; keys.clear(); doorSys.release(); $('pause').hidden = !on;
   if (on) { document.exitPointerLock?.(); ac?.suspend(); } else { ac?.resume(); lock(); }
 }
 const look = (dx, dy) => {
   if (cam >= 0 || paused) return;
+  if (doorSys.holding) { dx *= .15; dy *= .15; } // pandangan jadi berat saat memegang pintu
   yaw -= dx * .002 * settings.sens;
   pitch = THREE.MathUtils.clamp(pitch - dy * .002 * settings.sens, -1.4, 1.4);
 };
@@ -175,7 +186,20 @@ $('start').onclick = async () => {
 };
 $('resume2').onclick = () => { $('menu').hidden = true; initAudio(); startNight(); };
 renderer.domElement.onclick = lock;
-addEventListener('mousemove', e => { if (document.pointerLockElement) look(e.movementX, e.movementY); });
+addEventListener('mousemove', e => {
+  if (!document.pointerLockElement) return;
+  doorSys.drag(e.movementX, -e.movementY, yaw);
+  look(e.movementX, e.movementY);
+});
+// Klik kiri tahan = pegang pintu yang dibidik, lepas = lepaskan (momentum tetap jalan).
+addEventListener('mousedown', e => {
+  if (e.button || !document.pointerLockElement || paused || !playing() || cam >= 0 || hiding || vent) return;
+  const i = doorSys.aim(camera);
+  if (i < 0) return;
+  if (doors[i].broken) return say('Pintunya sudah jebol.');
+  doorSys.grab(i);
+});
+addEventListener('mouseup', e => { if (!e.button) doorSys.release(); });
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !paused) setPause(true); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPause(true); });
 
@@ -287,8 +311,7 @@ function interact() {
   if (door) {
     if (door.broken) return say('Pintunya sudah jebol.');
     if (!door.closed && inDoor(pos.x, pos.z, .8) === door) return say('Menyingkir dulu dari pintu.');
-    door.closed = !door.closed;
-    return sfx(door.closed ? 'door_close' : 'door_open');
+    return doorSys.toggle(doors.indexOf(door));
   }
   if (state === 'thirsty' && pos.x < -2 && pos.z > 13) return drink();
   if (state !== 'night') return;
@@ -299,6 +322,7 @@ function interact() {
 
 function setCam(i) {
   cam = i;
+  doorSys.release();
   document.body.classList.toggle('cctv', i >= 0);
   hand.visible = i < 0;
 }
@@ -329,12 +353,12 @@ function press(code, key = '') {
 }
 addEventListener('keydown', e => { keys.add(e.code); if (!e.repeat) press(e.code, e.key); });
 addEventListener('keyup', e => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
+addEventListener('blur', () => { keys.clear(); doorSys.release(); });
 const stick = { x: 0, y: 0 };
 initTouch({ stick, keys, press, look });
 
 async function end(win) {
-  state = 'end'; setCam(-1); renderer.domElement.style.filter = ''; document.exitPointerLock?.();
+  state = 'end'; setCam(-1); doorSys.release(); renderer.domElement.style.filter = ''; document.exitPointerLock?.();
   if (win) { settings.night = false; save(); }
   if (!win) {
     sfx('jumpscare');
@@ -371,6 +395,7 @@ function update(dt) {
     if (a.t === 1) { tweens.splice(i, 1); a.done(); }
   }
   strafe = 0;
+  walk = 0;
   lastPos.copy(pos);
   if (cam < 0 && !hiding && !vent && state !== 'cutscene') {
     const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + stick.y;
@@ -382,10 +407,13 @@ function update(dt) {
     if (free(x, pos.z)) pos.x = x;
     if (free(pos.x, z)) pos.z = z;
     strafe = THREE.MathUtils.clamp(r, -1, 1);
+    walk = f < -.3 ? -1 : f > .3 ? 1 : 0;
     // Lari terdengar oleh animatronik.
     if (state === 'night' && running && (f || r) && (noise -= dt) <= 0) { noise = .6; enemy.hear(pos, 24); }
   }
   updateMotion(dt);
+  if (hiding || vent) doorSys.release();
+  doorSys.update(dt, pos, walk, enemy.root.visible ? [[pos, .8], [enemy.root.position, 1.2]] : [[pos, .8]]);
   let task = state === 'thirsty' ? 'Haus. Ambil air di dapur (E).' : '';
   if (state === 'night') {
     clock += dt * 240 / 360;
@@ -414,6 +442,8 @@ function update(dt) {
   }
   const grille = !vent && state !== 'cutscene' && vents.nearest(pos);
   if (grille) task += crouched ? `\n[E] Merangkak ke ${VENTS[grille.vent][1 - grille.side].name}` : '\n[C] Jongkok untuk membuka ventilasi';
+  if (!isTouch && !vent && !hiding && cam < 0 && doors.some(d => !d.broken && doorDist(d) < 6))
+    task += doorSys.holding ? '\nGeser mouse = dorong · mundur = tutup' : '\n[Tahan klik kiri] pegang pintu';
   $('hud').textContent = task;
 }
 
@@ -429,11 +459,6 @@ renderer.setAnimationLoop(t => {
   // Sesekali berkedip supaya ruangan terasa hidup.
   lamp.intensity = !power ? 0 : Math.sin(t * .0013) > .97 && Math.sin(t * .09) > 0 ? 35 : 80;
   ambient.intensity = power ? .18 : .1;
-  doors.forEach((d, i) => {
-    if (Math.abs(d.angle - (d.closed ? 0 : 1.7)) > .01) lamp.shadow.needsUpdate = true;
-    d.angle = THREE.MathUtils.damp(d.angle, d.closed ? 0 : 1.7, 8, dt);
-    if (doorNodes[i]) doorNodes[i].rotation.y = doorRest[i] + d.angle;
-  });
   if (cam >= 0) {
     const [name, x, z, tx, tz] = CAMS[cam];
     camera.position.set(x, 14, z); camera.lookAt(tx, 3, tz);
