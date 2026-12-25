@@ -1,19 +1,20 @@
 // Gaya PS1: resolusi rendah, vertex goyang, tekstur JPEG kecil, posterize + dither tipis.
 import * as THREE from 'three';
+import { createFx } from './fx.js';
 
-const HEIGHT = 300;
+const HEIGHT = 360;
 
 export function createRetro(renderer) {
-  const target = new THREE.WebGLRenderTarget(320, 240, {
-    type: THREE.HalfFloatType, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter,
-  });
+  const fx = createFx(renderer);
   const material = new THREE.ShaderMaterial({
-    uniforms: { map: { value: target.texture }, levels: { value: 12 }, curve: { value: new THREE.Vector2(.045, .07) }, ir: { value: 0 }, time: { value: 0 } },
+    uniforms: { map: { value: null }, bloom: { value: null }, glow: { value: 0 }, levels: { value: 16 }, curve: { value: new THREE.Vector2(.045, .07) }, ir: { value: 0 }, time: { value: 0 } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
     fragmentShader: `
-      uniform sampler2D map; uniform float levels; uniform vec2 curve; uniform float ir, time; varying vec2 vUv;
+      uniform sampler2D map, bloom; uniform float glow; uniform float levels; uniform vec2 curve; uniform float ir, time; varying vec2 vUv;
       float bayer2(vec2 p) { p = floor(p); return fract(p.x / 2. + p.y * p.y * .75); }
       float bayer4(vec2 p) { return bayer2(.5 * p) * .25 + bayer2(p); }
+      // Kurva filmik ACES (pendekatan Narkowicz): kontras seperti kamera, highlight melandai halus.
+      vec3 aces(vec3 x) { return clamp(x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14), 0., 1.); }
       void main() {
         // Layar cembung: distorsi barel seperti tabung CRT, tepi di luar layar jadi hitam.
         vec2 p = vUv * 2. - 1.;
@@ -21,7 +22,8 @@ export function createRetro(renderer) {
         if (max(abs(p.x), abs(p.y)) > 1.) { gl_FragColor = vec4(0., 0., 0., 1.); return; }
         vec2 uv = p * .5 + .5;
         vec3 c = texture2D(map, uv).rgb;
-        c = pow(max(c / (1. + c * .35), 0.), vec3(1. / 2.2));          // highlight tidak jebol
+        if (glow > 0.) c += texture2D(bloom, uv).rgb * glow;
+        c = pow(aces(c * 1.25), vec3(1. / 2.2));
         float l = dot(c, vec3(.2126, .7152, .0722));
         c = mix(vec3(l), c, .82);                                      // warna diredam
         c *= mix(vec3(.9, .98, 1.12), vec3(1.06, 1., .92), smoothstep(.05, .6, l)); // bayangan dingin, terang hangat
@@ -35,31 +37,34 @@ export function createRetro(renderer) {
         }
         // Posterize seperti whoisthat-: kurva .7 memberi bayangan lebih banyak tingkat, dither tipis.
         c = pow(max(c, 0.), vec3(.7));
-        c = floor(c * levels + mix(.5, bayer4(gl_FragCoord.xy), .45)) / levels;
+        c = floor(c * levels + mix(.5, bayer4(gl_FragCoord.xy) + 1. / 32., .85)) / levels;
         gl_FragColor = vec4(pow(c, vec3(1. / .7)), 1.);
       }`,
     depthTest: false, depthWrite: false,
   });
-  const screen = new THREE.Scene(), flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  screen.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
   renderer.setPixelRatio(1);
   return {
     resize(width, height) {
       const w = Math.round(HEIGHT * width / height);
       renderer.setSize(w, HEIGHT, false);
-      target.setSize(w, HEIGHT);
+      fx.resize(w, HEIGHT);
       Object.assign(renderer.domElement.style, { width: `${width}px`, height: `${height}px` });
     },
     setIR(on) { material.uniforms.ir.value = on ? 1 : 0; },
+    setEffects(on) { fx.setEnabled(on); },
+    setLamp(lamp) { fx.setLamp(lamp, material.uniforms.ir.value > 0); },
     render(scene, camera) {
       material.uniforms.time.value = performance.now() / 1000;
-      renderer.setRenderTarget(target); renderer.render(scene, camera);
-      renderer.setRenderTarget(null); renderer.render(screen, flat);
+      const out = fx.render(scene, camera);
+      material.uniforms.map.value = out.color;
+      material.uniforms.bloom.value = out.bloom;
+      material.uniforms.glow.value = out.bloom ? .5 : 0;
+      fx.draw(material, null);
     },
   };
 }
 
-const MAX = 192, QUALITY = 0.3;
+const MAX = 384, QUALITY = 0.7;
 
 async function crush(image, jpeg) {
   const scale = Math.min(1, MAX / Math.max(image.width, image.height));
@@ -96,8 +101,8 @@ export async function retroTextures(root) {
     texture.dispose();
     texture.image = done.get(image);
     texture.magFilter = THREE.NearestFilter;
-    texture.minFilter = THREE.NearestMipmapNearestFilter;
-    texture.anisotropy = 1;
+    texture.minFilter = THREE.NearestMipmapLinearFilter;
+    texture.anisotropy = 4;
     texture.needsUpdate = true;
   }
 }

@@ -34,7 +34,7 @@ const ambient = new THREE.HemisphereLight(0x3a4668, 0x0a0806, .18);
 scene.add(ambient);
 const lamp = new THREE.PointLight(0xffc880, 80, 48, 1.2);
 lamp.position.set(43.8, 12, 11.5);
-lamp.castShadow = true; lamp.shadow.mapSize.set(512, 512); lamp.shadow.bias = -.0005; lamp.shadow.normalBias = .3;
+lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); lamp.shadow.radius = 4; lamp.shadow.bias = -.0005; lamp.shadow.normalBias = .2;
 lamp.shadow.autoUpdate = false; lamp.shadow.needsUpdate = true; // bayangan dihitung hanya saat pintu bergerak
 scene.add(lamp);
 // Cahaya redup di sekitar pemain supaya tetap bisa berjalan dalam gelap.
@@ -411,6 +411,7 @@ function updateScare(dt) {
   const strobe = Math.sin(t * 47) > -.2;
   scareLight.color.set(strobe ? 0xfff2e0 : 0xff1010);
   scareLight.intensity = strobe ? 45 : 14;
+  retro.setLamp(lamp);
   retro.render(scene, camera);
   if (t > 2.6) { const { done } = scare; scare = null; done(); }
 }
@@ -525,5 +526,7 @@ renderer.setAnimationLoop(t => {
     camera.position.y += (Math.abs(Math.sin(bobPhase)) - .5) * bobAmp * .28;
     camera.rotation.z += tilt + Math.cos(bobPhase) * bobAmp * .006;
   }
+  retro.setEffects(settings.light);
+  retro.setLamp(lamp);
   retro.render(scene, camera);
 });

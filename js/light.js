@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 
 // Batas dalam ruangan (dari grid.json) dan celah pintu tempat cahaya boleh tumpah.
-const ROOM = { x0: 24.4, x1: 62.8, z0: -.4, z1: 23.2 };
+export const ROOM = { x0: 24.4, x1: 62.8, z0: -.4, z1: 23.2 };
 const DOOR = { x0: 52.4, x1: 56.7, z0: -7 };
 const glsl = n => n.toFixed(2);
 
