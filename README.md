@@ -6,6 +6,7 @@ Game horor web (Three.js 0.186). Jalankan: `python3 -m http.server`, lalu buka h
 - `index.html`: UI dan gaya
 - `js/main.js`: alur cerita, pemain, CCTV, senter UV, listrik
 - `js/enemy.js`: AI animatronik
+- `js/extra.js`: pengaturan, suara latar, kontrol sentuh
 - `js/world.js`: tabrakan, pintu, pathfinding
 - `assets/grid.json`: grid tabrakan dari `rumah.glb` (buat ulang jika rumah berubah)
 

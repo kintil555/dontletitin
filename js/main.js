@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { free, sight, doors, inDoor } from './world.js';
 import { createEnemy } from './enemy.js';
+import { settings, save, LEVELS, initAmbience, initTouch, initMenu, isTouch } from './extra.js';
 
 const $ = id => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer();
@@ -26,8 +27,9 @@ uv.position.set(.5, -.5, 0); uv.target.position.set(0, 0, -10);
 camera.add(uv, uv.target);
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-const load = async n => (await loader.loadAsync(`assets/${n}.glb`)).scene;
-const [house, bonnie, torch, fusebox] = await Promise.all(['rumah', 'bonnie', 'flashlight', 'fusebox'].map(load));
+const load = n => loader.loadAsync(`assets/${n}.glb`);
+const [{ scene: house }, { scene: bonnie, animations }, { scene: torch }, { scene: fusebox }] =
+  await Promise.all(['rumah', 'bonnie', 'flashlight', 'fusebox'].map(load));
 scene.add(house);
 const doorNodes = doors.map(d => house.getObjectByName(d.node)?.children.find(c => /^Door\d*$/.test(c.name)));
 const doorRest = doorNodes.map(n => n?.rotation.y ?? 0);
@@ -40,15 +42,15 @@ function fit(model, size) {
   model.position.sub(box.getCenter(new THREE.Vector3()).multiplyScalar(k));
   wrap.add(model); return wrap;
 }
-const hand = fit(torch, .7); hand.position.set(.55, -.45, -1); hand.rotation.y = Math.PI; camera.add(hand);
+const hand = fit(torch, .7); hand.position.set(.55, -.45, -1); hand.rotation.y = -Math.PI / 2; camera.add(hand);
 const FUSE = { x: 2, z: -53 };
-const fuse = fit(fusebox, 4); fuse.position.set(FUSE.x, 7, -53.7); scene.add(fuse);
+const fuse = fit(fusebox, 4); fuse.position.set(FUSE.x, 7, -53.7); fuse.rotation.y = Math.PI / 2; scene.add(fuse);
 
 // Layar TV: peringatan biru
 const tvCanvas = Object.assign(document.createElement('canvas'), { width: 512, height: 288 });
 const tvTex = new THREE.CanvasTexture(tvCanvas); tvTex.colorSpace = THREE.SRGBColorSpace;
-const tv = new THREE.Mesh(new THREE.PlaneGeometry(8, 4.5), new THREE.MeshBasicMaterial({ map: tvTex }));
-tv.position.set(33.7, 5.6, -35.5); tv.visible = false; scene.add(tv);
+const tv = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 4.95), new THREE.MeshBasicMaterial({ map: tvTex }));
+tv.position.set(33.95, 5.75, -37.1); tv.visible = false; scene.add(tv);
 function drawTV(lines) {
   const g = tvCanvas.getContext('2d');
   g.fillStyle = '#000072'; g.fillRect(0, 0, 512, 288);
@@ -57,26 +59,46 @@ function drawTV(lines) {
   tvTex.needsUpdate = true;
 }
 
-let ac;
+// Botol air untuk adegan minum
+const bottle = new THREE.Group();
+const water = new THREE.Mesh(new THREE.CylinderGeometry(.11, .11, .55, 12), new THREE.MeshStandardMaterial({ color: 0x8fd3ff, transparent: true, opacity: .7, roughness: .2 }));
+const cap = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, .1, 12), new THREE.MeshStandardMaterial({ color: 0x2255cc }));
+cap.position.y = .33; bottle.add(water, cap); bottle.visible = false; camera.add(bottle);
+// Benda lempar pengalih perhatian
+const rock = new THREE.Mesh(new THREE.BoxGeometry(.6, .6, .6), new THREE.MeshStandardMaterial({ color: 0x9a6b3f }));
+rock.visible = false; scene.add(rock);
+
+let ac, master, ambience;
 const sounds = {};
 async function initAudio() {
+  if (ac) return;
   ac = new AudioContext();
-  for (const n of ['door_open', 'door_close', 'walk', 'jumpscare'])
-    sounds[n] = await ac.decodeAudioData(await (await fetch(`assets/${n}.mp3`)).arrayBuffer());
+  master = ac.createGain(); master.gain.value = settings.volume; master.connect(ac.destination);
+  ambience = initAmbience(ac, master);
+  try {
+    await Promise.all(['door_open', 'door_close', 'walk', 'jumpscare'].map(async n => {
+      sounds[n] = await ac.decodeAudioData(await (await fetch(`assets/${n}.mp3`)).arrayBuffer());
+    }));
+  } catch (err) { console.warn('Suara gagal dimuat', err); }
 }
-function sfx(name, dist = 0) {
+function sfx(name, dist = 0, at) {
   if (!sounds[name]) return;
-  const src = ac.createBufferSource(), gain = ac.createGain();
+  const src = ac.createBufferSource(), gain = ac.createGain(), pan = ac.createStereoPanner();
   src.buffer = sounds[name]; gain.gain.value = Math.max(0, 1 - dist / 60);
-  src.connect(gain).connect(ac.destination); src.start();
+  if (at && dist > 1) pan.pan.value = THREE.MathUtils.clamp((Math.cos(yaw) * (at.x - pos.x) - Math.sin(yaw) * (at.z - pos.z)) / dist, -1, 1);
+  src.connect(gain).connect(pan).connect(master); src.start();
 }
 
-const enemy = createEnemy(scene, bonnie, sfx);
+const enemy = createEnemy(scene, bonnie, animations, sfx);
 enemy.root.visible = false;
 
 const keys = new Set();
 const pos = new THREE.Vector3(14, 8.5, 9);
 let yaw = 0, pitch = 0, state = 'menu', cam = -1, flashes = 2, flashT = 0, charge = 0, power = true, clock = 120, subT = 0;
+let paused = false, hiding = null, exposed = false, ammo = 3, flight = null, eyeY = 0, roll = 0;
+const HIDES = [ // [nama, x, z, tinggi kamera, arah pandang]
+  ['kolong kasur', 11, 17, 2.2, -Math.PI / 2], ['lemari', 17, 14, 7, Math.PI / 2],
+];
 const CAMS = [ // [nama, x, z, lihatX, lihatZ]
   ['Ruang Keluarga', -18, -36, 30, -12], ['Lorong', -18, -47, 80, -47], ['Kamar', 1, 2, 15, 18],
   ['Dapur', -3, 2, -18, 20], ['Ruang Komputer', 60, 20, 30, 4], ['Ruang Depan', 61, -4, 30, -36],
@@ -94,7 +116,30 @@ function story(pages) {
   });
 }
 
+const lock = () => { if (!isTouch) renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); };
+const playing = () => (state === 'thirsty' || state === 'night') && $('story').hidden;
+function setPause(on) {
+  if (on && !playing()) return;
+  paused = on; keys.clear(); $('pause').hidden = !on;
+  if (on) { document.exitPointerLock?.(); ac?.suspend(); } else { ac?.resume(); lock(); }
+}
+const look = (dx, dy) => {
+  if (cam >= 0 || paused) return;
+  yaw -= dx * .002 * settings.sens;
+  pitch = THREE.MathUtils.clamp(pitch - dy * .002 * settings.sens, -1.4, 1.4);
+};
+
+function startNight() {
+  state = 'night'; enemy.setLevel(LEVELS[settings.diff]); enemy.reset(); enemy.root.visible = true;
+  tv.visible = true; drawTV(['TUTUP PINTU', 'GUNAKAN SINAR UV', 'ALIHKAN PERHATIANNYA']);
+  settings.night = true; save();
+  say('Pergi ke ruang komputer dan periksa CCTV. Tutup semua pintu!', 8);
+  lock();
+}
+
 $('start').disabled = false; $('start').textContent = 'Mulai';
+$('resume2').hidden = !settings.night;
+initMenu({ onVolume: v => { if (master) master.gain.value = v; }, onResume: () => setPause(false) });
 $('start').onclick = async () => {
   $('menu').hidden = true;
   initAudio();
@@ -102,22 +147,35 @@ $('start').onclick = async () => {
     'Ayah dan Ibu merantau ke kota.\nMalam ini kakak lembur. Kamu sendirian di rumah.',
     '02.00.\nKamu terbangun. Tenggorokanmu kering sekali…',
   ]);
-  state = 'thirsty';
+  state = 'cutscene';
   lock();
+  await wakeUp();
+  state = 'thirsty';
 };
-const lock = () => renderer.domElement.requestPointerLock?.();
+$('resume2').onclick = () => { $('menu').hidden = true; initAudio(); startNight(); };
 renderer.domElement.onclick = lock;
-addEventListener('mousemove', e => {
-  if (!document.pointerLockElement || cam >= 0) return;
-  yaw -= e.movementX * .002;
-  pitch = THREE.MathUtils.clamp(pitch - e.movementY * .002, -1.4, 1.4);
-});
+addEventListener('mousemove', e => { if (document.pointerLockElement) look(e.movementX, e.movementY); });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !paused) setPause(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) setPause(true); });
+
+// Animasi berbasis waktu yang ikut berhenti saat jeda
+const tweens = [];
+const tween = (sec, fn) => new Promise(done => tweens.push({ t: 0, sec, fn, done }));
+async function wakeUp() {
+  pitch = 1.1;
+  await tween(2.5, k => { eyeY = -5 * (1 - k); roll = .5 * (1 - k); pitch = 1.1 * (1 - k); });
+}
 
 async function drink() {
   state = 'cutscene';
-  say('Kamu meraih sebotol air… pandanganmu kabur.');
+  say('Kamu meraih sebotol air…');
+  hand.visible = false; bottle.visible = true;
+  await tween(1, k => { bottle.position.set(.4 - .4 * k, -.8 + .55 * k, -1.1); bottle.rotation.x = 0; });
+  await tween(1.8, k => { bottle.position.z = -1.1 + .4 * k; bottle.rotation.x = 1.3 * k; pitch = .45 * k; });
+  bottle.visible = false; hand.visible = true;
+  say('Pandanganmu kabur…');
   renderer.domElement.style.cssText += ';filter:blur(4px);transition:filter 3s';
-  await wait(3000);
+  await wait(1500);
   say('Kok… pusing… ngantuk sekali…');
   renderer.domElement.style.filter = 'blur(12px)';
   $('fade').style.opacity = 1;
@@ -135,13 +193,39 @@ async function drink() {
     'LANGKAH 3\nJika dia sudah masuk, lempar benda untuk mengalihkan perhatiannya.',
   ]);
   drawTV(['TUTUP PINTU', 'GUNAKAN SINAR UV', 'ALIHKAN PERHATIANNYA']);
-  state = 'night'; enemy.reset(); enemy.root.visible = true;
-  say('Pergi ke ruang komputer dan periksa CCTV. Tutup semua pintu!', 8);
-  lock();
+  startNight();
+}
+
+function throwItem() {
+  if (state !== 'night' || cam >= 0 || hiding || flight) return;
+  if (!ammo) return say('Tidak ada lagi benda untuk dilempar.');
+  ammo--;
+  const to = pos.clone();
+  for (let d = 1; d <= 26; d++) {
+    const x = pos.x - Math.sin(yaw) * d, z = pos.z - Math.cos(yaw) * d;
+    if (!free(x, z, .3)) break;
+    to.set(x, .3, z);
+  }
+  to.y = .3;
+  flight = { from: pos.clone(), to, t: 0 };
+  rock.visible = true;
+}
+
+function hide() {
+  if (hiding) { pos.copy(hiding.back); hiding = null; hand.visible = true; return say('Kamu keluar.'); }
+  const spot = HIDES.find(([, x, z]) => near(x, z, 4.5));
+  if (!spot) return false;
+  const [name, x, z, h, look] = spot;
+  exposed = state === 'night' && enemy.sees(pos);
+  hiding = { back: pos.clone(), height: h };
+  pos.set(x, 8.5, z); yaw = look; pitch = 0; hand.visible = false;
+  say(exposed ? 'Dia melihatmu masuk!' : `Sembunyi di ${name}. [E] keluar.`);
 }
 
 function interact() {
+  if (paused || !playing()) return;
   if (cam >= 0) return setCam(-1);
+  if (hiding) return hide();
   const door = doors.find(d => near((d.box[0] + d.box[1]) / 2, (d.box[2] + d.box[3]) / 2, 5));
   if (door) {
     if (door.broken) return say('Pintunya sudah jebol.');
@@ -151,6 +235,7 @@ function interact() {
   }
   if (state === 'thirsty' && pos.x < -2 && pos.z > 13) return drink();
   if (state !== 'night') return;
+  if (HIDES.some(([, x, z]) => near(x, z, 4.5))) return hide();
   if (near(FUSE.x, FUSE.z) && !power) { power = true; return say('Listrik menyala lagi.'); }
   if (near(31, 11)) power ? setCam(0) : say('Listrik mati. Benerin sekring di lorong.');
 }
@@ -162,7 +247,7 @@ function setCam(i) {
 }
 
 function flash() {
-  if (state !== 'night' || cam >= 0 || flashT > 0) return;
+  if (paused || !playing() || state !== 'night' || cam >= 0 || hiding || flashT > 0) return;
   if (!flashes) return say('Baterai senter UV habis. Cas di ruang komputer (tahan R).');
   flashes--; flashT = .6;
   const p = enemy.root.position, dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz);
@@ -171,19 +256,28 @@ function flash() {
   }
 }
 
-addEventListener('keydown', e => {
-  keys.add(e.code);
-  if (e.repeat) return;
-  if (e.code === 'KeyE') interact();
-  if (e.code === 'KeyF') flash();
-  const n = +e.key;
-  if (cam >= 0 && n >= 1 && n <= CAMS.length) setCam(n - 1);
-});
+function press(code, key = '') {
+  if (code === 'Escape' || code === 'KeyP') return setPause(!paused);
+  if (paused || !playing()) return;
+  if (code === 'KeyE') interact();
+  if (code === 'KeyF') flash();
+  if (code === 'KeyG') throwItem();
+  if (cam >= 0) {
+    const n = +key;
+    if (n >= 1 && n <= CAMS.length) setCam(n - 1);
+    if (code === 'ArrowRight') setCam((cam + 1) % CAMS.length);
+    if (code === 'ArrowLeft') setCam((cam + CAMS.length - 1) % CAMS.length);
+  }
+}
+addEventListener('keydown', e => { keys.add(e.code); if (!e.repeat) press(e.code, e.key); });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
+const stick = { x: 0, y: 0 };
+initTouch({ stick, keys, press, look });
 
 async function end(win) {
   state = 'end'; setCam(-1); document.exitPointerLock?.();
+  if (win) { settings.night = false; save(); }
   if (!win) {
     sfx('jumpscare');
     const p = enemy.root.position;
@@ -195,12 +289,18 @@ async function end(win) {
 }
 
 function update(dt) {
+  if (paused) return;
   if (subT > 0 && (subT -= dt) <= 0) $('sub').textContent = '';
   if (state === 'menu' || state === 'end' || !$('story').hidden) return;
-  if (cam < 0 && state !== 'cutscene') {
-    const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
-    const r = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
-    const step = (keys.has('ShiftLeft') ? 13 : 9) * dt / (Math.hypot(f, r) || 1);
+  for (let i = tweens.length - 1; i >= 0; i--) {
+    const a = tweens[i];
+    a.t = Math.min(1, a.t + dt / a.sec); a.fn(a.t);
+    if (a.t === 1) { tweens.splice(i, 1); a.done(); }
+  }
+  if (cam < 0 && !hiding && state !== 'cutscene') {
+    const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + stick.y;
+    const r = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + stick.x;
+    const step = (keys.has('ShiftLeft') ? 13 : 9) * dt / Math.max(1, Math.hypot(f, r));
     const x = pos.x + (-Math.sin(yaw) * f + Math.cos(yaw) * r) * step;
     const z = pos.z + (-Math.cos(yaw) * f - Math.sin(yaw) * r) * step;
     if (free(x, pos.z)) pos.x = x;
@@ -217,10 +317,18 @@ function update(dt) {
       if (Math.random() < .6) { power = false; setCam(-1); say('CKLEK! Listrik anjlok. Benerin sekring di lorong.', 6); }
       else say('Senter UV penuh.');
     }
+    if (flight) {
+      flight.t = Math.min(1, flight.t + dt / .6);
+      rock.position.lerpVectors(flight.from, flight.to, flight.t).y += Math.sin(Math.PI * flight.t) * 2;
+      if (flight.t === 1) {
+        sfx('door_close', Math.hypot(flight.to.x - pos.x, flight.to.z - pos.z), flight.to);
+        enemy.lure(flight.to); flight = null;
+      }
+    }
     // Di depan komputer tidak berarti aman: dia tetap bisa melihatmu.
-    if (enemy.update(dt, pos, false)) return end(false);
+    if (enemy.update(dt, hiding ? hiding.back : pos, hiding && !exposed)) return end(false);
     const hh = String(clock / 60 | 0).padStart(2, '0'), mm = String(clock % 60 | 0).padStart(2, '0');
-    task = `${hh}.${mm}   UV: ${flashes}/2${charging ? `   Mengecas ${charge * 25 | 0}%` : ''}\n` +
+    task = `${hh}.${mm}   UV: ${flashes}/2   Lempar: ${ammo}${charging ? `   Mengecas ${charge * 25 | 0}%` : ''}\n` +
       (power ? 'Awasi CCTV (E di komputer). Tutup pintu.' : 'LISTRIK MATI. Cari kotak sekring di lorong.');
   }
   $('hud').textContent = task;
@@ -232,7 +340,8 @@ renderer.setAnimationLoop(t => {
   const dt = Math.min(.05, clockT.getDelta());
   update(dt);
   if (state === 'end') return;
-  flashT -= dt;
+  if (!paused) flashT -= dt;
+  ambience?.(power && state !== 'menu', tv.visible ? Math.max(0, 1 - Math.hypot(pos.x - 34, pos.z + 37) / 30) : 0);
   uv.intensity = flashT > 0 ? 900 : 0;
   lamps.forEach(l => l.visible = power);
   ambient.intensity = power ? .35 : .12;
@@ -245,7 +354,8 @@ renderer.setAnimationLoop(t => {
     camera.position.set(x, 14, z); camera.lookAt(tx, 3, tz);
     $('hud').textContent += `\nCAM ${cam + 1}: ${name}   [1–6] ganti · [E] keluar`;
   } else {
-    camera.position.copy(pos); camera.rotation.set(pitch, yaw, 0);
+    camera.position.copy(pos); camera.rotation.set(pitch, yaw, roll);
+    camera.position.y = (hiding ? hiding.height : pos.y) + eyeY;
   }
   renderer.render(scene, camera);
 });
