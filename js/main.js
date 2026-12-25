@@ -52,7 +52,7 @@ function fit(model, size) {
   model.position.sub(box.getCenter(new THREE.Vector3()).multiplyScalar(k));
   wrap.add(model); return wrap;
 }
-const hand = fit(torch, .7); hand.position.set(.55, -.45, -1); hand.rotation.y = -Math.PI / 2; camera.add(hand);
+const hand = fit(torch, .7); hand.position.set(.55, -.45, -1); hand.rotation.y = Math.PI / 2; camera.add(hand);
 const FUSE = { x: 2, z: -53 };
 const fuse = fit(fusebox, 4); fuse.position.set(FUSE.x, 7, -53.7); fuse.rotation.y = Math.PI / 2; scene.add(fuse);
 
