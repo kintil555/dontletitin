@@ -10,12 +10,14 @@ import { createVents, VENTS } from './vent.js';
 import { createDoors } from './door.js';
 import { createItems } from './items.js';
 import { createAudio } from './audio.js';
+import { createHandheld } from './handheld.js';
 
 const $ = id => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer();
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 const retro = createRetro(renderer);
+const handheld = createHandheld();
 confineLamp();
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
@@ -551,6 +553,9 @@ renderer.setAnimationLoop(t => {
     camera.position.z -= Math.sin(yaw) * side;
     camera.position.y += (Math.abs(Math.sin(bobPhase)) - .5) * bobAmp * .28;
     camera.rotation.z += tilt + Math.cos(bobPhase) * bobAmp * .006;
+    const sway = handheld.apply(camera, { dt: paused ? 0 : dt, yaw, pitch, motion: bobAmp, stepPhase: bobPhase, strength: settings.handheld });
+    // Senter ikut tertinggal sedikit saat menoleh, supaya terasa dipegang tangan (posisi dasar diatur updateMotion).
+    if (!paused) { hand.rotation.y = Math.PI / 2 + sway.yaw * 1.5; hand.rotation.z = -sway.pitch * 1.5; }
   }
   retro.setEffects(settings.light);
   retro.setLamp(lamp);

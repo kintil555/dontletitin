@@ -7,6 +7,7 @@ Game horor web (Three.js 0.186). Jalankan: `python3 -m http.server`, lalu buka h
 - `js/main.js`: alur cerita, pemain, CCTV, senter UV, listrik
 - `js/enemy.js`: AI animatronik
 - `js/extra.js`: pengaturan, suara latar, kontrol sentuh
+- `js/handheld.js`: kamera genggam (getaran tangan, napas, goyang langkah); kekuatannya diatur di menu jeda
 - `js/retro.js`: gaya PS1 (360p, tone mapping ACES, dither, posterize, vertex goyang pada animatronik, layar cembung)
 - `js/vent.js`: membuka ventilasi bawaan `rumah.glb` dan merangkak tembus dinding
 - `js/fx.js`: ambient occlusion, refleksi SSR, hamburan cahaya lampu, bloom (bisa dimatikan di menu jeda)
