@@ -1,20 +1,31 @@
-// Gaya PS1: resolusi 240p, vertex goyang, tekstur tajam, dither Bayer 4x4, posterize.
+// Gaya PS1: resolusi rendah, vertex goyang, tekstur JPEG kecil, posterize + dither tipis.
 import * as THREE from 'three';
+
+const HEIGHT = 300;
 
 export function createRetro(renderer) {
   const target = new THREE.WebGLRenderTarget(320, 240, {
     type: THREE.HalfFloatType, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter,
   });
   const material = new THREE.ShaderMaterial({
-    uniforms: { map: { value: target.texture }, levels: { value: 15 } },
+    uniforms: { map: { value: target.texture }, levels: { value: 12 } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
     fragmentShader: `
       uniform sampler2D map; uniform float levels; varying vec2 vUv;
       float bayer2(vec2 p) { p = floor(p); return fract(p.x / 2. + p.y * p.y * .75); }
       float bayer4(vec2 p) { return bayer2(.5 * p) * .25 + bayer2(p); }
       void main() {
-        vec3 c = pow(clamp(texture2D(map, vUv).rgb, 0., 1.), vec3(1. / 2.2));
-        gl_FragColor = vec4(floor(c * levels + bayer4(gl_FragCoord.xy)) / levels, 1.);
+        vec3 c = texture2D(map, vUv).rgb;
+        c = pow(max(c / (1. + c * .35), 0.), vec3(1. / 2.2));          // highlight tidak jebol
+        float l = dot(c, vec3(.2126, .7152, .0722));
+        c = mix(vec3(l), c, .82);                                      // warna diredam
+        c *= mix(vec3(.9, .98, 1.12), vec3(1.06, 1., .92), smoothstep(.05, .6, l)); // bayangan dingin, terang hangat
+        vec2 d = vUv - .5;
+        c *= 1. - smoothstep(.1, .6, dot(d, d)) * .65;                 // vignette
+        // Posterize seperti whoisthat-: kurva .7 memberi bayangan lebih banyak tingkat, dither tipis.
+        c = pow(max(c, 0.), vec3(.7));
+        c = floor(c * levels + mix(.5, bayer4(gl_FragCoord.xy), .45)) / levels;
+        gl_FragColor = vec4(pow(c, vec3(1. / .7)), 1.);
       }`,
     depthTest: false, depthWrite: false,
   });
@@ -23,9 +34,9 @@ export function createRetro(renderer) {
   renderer.setPixelRatio(1);
   return {
     resize(width, height) {
-      const w = Math.round(240 * width / height);
-      renderer.setSize(w, 240, false);
-      target.setSize(w, 240);
+      const w = Math.round(HEIGHT * width / height);
+      renderer.setSize(w, HEIGHT, false);
+      target.setSize(w, HEIGHT);
       Object.assign(renderer.domElement.style, { width: `${width}px`, height: `${height}px` });
     },
     render(scene, camera) {
@@ -35,17 +46,60 @@ export function createRetro(renderer) {
   };
 }
 
+const MAX = 192, QUALITY = 0.3;
+
+async function crush(image, jpeg) {
+  const scale = Math.min(1, MAX / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  const g = canvas.getContext('2d');
+  g.drawImage(image, 0, 0, canvas.width, canvas.height);
+  if (jpeg) {   // artefak blok khas kompresi
+    const blob = await new Promise(done => canvas.toBlob(done, 'image/jpeg', QUALITY));
+    const small = await createImageBitmap(blob);
+    g.drawImage(small, 0, 0);
+    small.close();
+  }
+  return canvas;
+}
+
+export async function retroTextures(root) {
+  const textures = new Map();   // tekstur -> boleh JPEG (hanya warna tanpa alpha)
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    for (const m of [].concat(o.material)) {
+      for (const [key, value] of Object.entries(m)) {
+        if (!value?.isTexture || !value.image?.width) continue;
+        const jpeg = key === 'map' && !m.transparent && !m.alphaTest;
+        textures.set(value, jpeg && textures.get(value) !== false);
+      }
+    }
+  });
+  const done = new Map();   // beberapa tekstur bisa berbagi satu gambar
+  for (const [texture, jpeg] of textures) {
+    const image = texture.image;
+    if (!done.has(image)) done.set(image, await crush(image, jpeg));
+    texture.dispose();
+    texture.image = done.get(image);
+    texture.magFilter = THREE.NearestFilter;
+    texture.minFilter = THREE.NearestMipmapNearestFilter;
+    texture.anisotropy = 1;
+    texture.needsUpdate = true;
+  }
+}
+
+// Vertex "menempel" ke grid kasar seperti konsol lama.
 export function ps1(root) {
   const done = new Set();
   root.traverse(o => {
     for (const m of [o.material ?? []].flat()) {
       if (done.has(m)) continue;
       done.add(m);
-      if (m.map) { m.map.magFilter = THREE.NearestFilter; m.map.anisotropy = 1; m.map.needsUpdate = true; }
       m.onBeforeCompile = shader => {
         shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
           if (gl_Position.w > 0.) {
-            vec2 snap = vec2(160., 120.);
+            vec2 snap = vec2(200., 150.);
             gl_Position.xy = floor(gl_Position.xy / gl_Position.w * snap + .5) / snap * gl_Position.w;
           }`);
       };

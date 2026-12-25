@@ -4,14 +4,16 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { free, sight, doors, inDoor } from './world.js';
 import { createEnemy } from './enemy.js';
 import { settings, save, LEVELS, initAmbience, initTouch, initMenu, isTouch } from './extra.js';
-import { createRetro, ps1 } from './retro.js';
+import { createRetro, ps1, retroTextures } from './retro.js';
+import { confineLamp } from './light.js';
 import { createVents, VENTS } from './vent.js';
 
 const $ = id => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer();
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.BasicShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 const retro = createRetro(renderer);
+confineLamp();
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, 1, .2, 250);
@@ -21,11 +23,11 @@ const resize = () => { retro.resize(innerWidth, innerHeight); camera.aspect = in
 addEventListener('resize', resize); resize();
 
 // Rumah gelap: hanya lampu ruang komputer yang menyala.
-const ambient = new THREE.HemisphereLight(0x3a4668, 0x0a0806, .1);
+const ambient = new THREE.HemisphereLight(0x3a4668, 0x0a0806, .18);
 scene.add(ambient);
-const lamp = new THREE.PointLight(0xffc880, 60, 36, 1.2);
+const lamp = new THREE.PointLight(0xffc880, 80, 48, 1.2);
 lamp.position.set(43.8, 12, 11.5);
-lamp.castShadow = true; lamp.shadow.mapSize.set(512, 512); lamp.shadow.bias = -.004;
+lamp.castShadow = true; lamp.shadow.mapSize.set(512, 512); lamp.shadow.bias = -.0005; lamp.shadow.normalBias = .3;
 lamp.shadow.autoUpdate = false; lamp.shadow.needsUpdate = true; // bayangan dihitung hanya saat pintu bergerak
 scene.add(lamp);
 // Cahaya redup di sekitar pemain supaya tetap bisa berjalan dalam gelap.
@@ -102,6 +104,7 @@ function sfx(name, dist = 0, at) {
 const enemy = createEnemy(scene, bonnie, animations, sfx);
 enemy.root.visible = false;
 const vents = createVents(scene);
+await Promise.all([house, bonnie, torch, fusebox].map(m => retroTextures(m).catch(e => console.warn('Tekstur retro dilewati:', e))));
 [house, bonnie, torch, fusebox].forEach(ps1);
 
 const keys = new Set();
@@ -410,8 +413,9 @@ renderer.setAnimationLoop(t => {
   if (!paused) flashT -= dt;
   ambience?.(power && state !== 'menu', tv.visible ? Math.max(0, 1 - Math.hypot(pos.x - 34, pos.z + 37) / 30) : 0);
   uv.intensity = flashT > 0 ? 900 : 0;
-  lamp.intensity = power ? 60 : 0;
-  ambient.intensity = power ? .1 : .06;
+  // Sesekali berkedip supaya ruangan terasa hidup.
+  lamp.intensity = !power ? 0 : Math.sin(t * .0013) > .97 && Math.sin(t * .09) > 0 ? 35 : 80;
+  ambient.intensity = power ? .18 : .1;
   doors.forEach((d, i) => {
     if (Math.abs(d.angle - (d.closed ? 0 : 1.7)) > .01) lamp.shadow.needsUpdate = true;
     d.angle = THREE.MathUtils.damp(d.angle, d.closed ? 0 : 1.7, 8, dt);
