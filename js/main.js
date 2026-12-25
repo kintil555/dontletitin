@@ -444,8 +444,8 @@ function updateScare(dt) {
   scareLight.intensity = strobe ? 45 : 14;
   retro.setLamp(lamp);
   retro.render(scene, camera);
-  // Layar menghitam cepat (0,9 → 1,05 dtk) saat suara jumpscare masih keras (mulai mengecil di 1,3 dtk).
-  $('fade').style.opacity = THREE.MathUtils.clamp((t - .9) / .15, 0, 1);
+  // Layar menghitam cepat (1,35 → 1,5 dtk) sebelum suara jumpscare (2,7 dtk) berakhir.
+  $('fade').style.opacity = THREE.MathUtils.clamp((t - 1.35) / .15, 0, 1);
   if (t > 2.6) { const { done } = scare; scare = null; done(); }
 }
 
