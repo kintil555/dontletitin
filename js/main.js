@@ -167,7 +167,7 @@ ps1(bonnie);
 const keys = new Set();
 const pos = new THREE.Vector3(14, 8.5, 9);
 let yaw = 0, pitch = 0, state = 'menu', cam = -1, flashes = 2, flashT = 0, charge = 0, power = true, clock = 120, subT = 0;
-let torchYaw = 0, torchPitch = 0, viewYaw = 0, viewPitch = 0; // pandangan menyusul arah senter (yaw/pitch = input mouse)
+let leadYaw = 0, leadPitch = 0, prevYaw = 0, prevPitch = 0; // senter mendahului arah tolehan
 let uvReady = false, lit = false, sit = 0; // sit: 0 berdiri .. 1 duduk menatap monitor
 let paused = false, hiding = null, exposed = false, eyeY = 0, roll = 0;
 let crouched = false, vent = null, height = 8.5, noise = 0;
@@ -574,16 +574,15 @@ renderer.setAnimationLoop(t => {
   if (cam >= 0 && !paused) $('hud').textContent += `\n[1–6] ganti kamera · [E] berdiri`;
   {
     camera.position.copy(pos);
-    // Senter bergerak halus menuju arah mouse, pandangan menyusul senter (selisih dibatasi).
-    const ease = rate => paused ? 0 : 1 - Math.exp(-rate * dt);
-    const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
-    torchYaw += wrap(yaw - torchYaw) * ease(9); torchPitch += (pitch - torchPitch) * ease(9);
-    viewYaw += wrap(torchYaw - viewYaw) * ease(9); viewPitch += (torchPitch - viewPitch) * ease(9);
-    const leadYaw = THREE.MathUtils.clamp(wrap(torchYaw - viewYaw), -.18, .18);
-    const leadPitch = THREE.MathUtils.clamp(torchPitch - viewPitch, -.14, .14);
-    viewYaw = torchYaw - leadYaw; viewPitch = torchPitch - leadPitch;
+    // Kamera langsung mengikuti mouse; hanya senter yang sedikit mendahului ke arah tolehan.
+    if (!paused && dt) {
+      const turnX = Math.atan2(Math.sin(yaw - prevYaw), Math.cos(yaw - prevYaw)) / dt, turnY = (pitch - prevPitch) / dt;
+      leadYaw = THREE.MathUtils.damp(leadYaw, THREE.MathUtils.clamp(turnX * .05, -.12, .12), 8, dt);
+      leadPitch = THREE.MathUtils.damp(leadPitch, THREE.MathUtils.clamp(turnY * .05, -.09, .09), 8, dt);
+      prevYaw = yaw; prevPitch = pitch;
+    }
     for (const light of [beam, uv]) light.target.position.set(.5 - Math.tan(leadYaw) * 10, -.5 + Math.tan(leadPitch) * 10, -10);
-    camera.rotation.set(viewPitch, viewYaw, roll);
+    camera.rotation.set(pitch, yaw, roll);
     // Pegas: badan turun/naik lalu sedikit membal, tidak berhenti kaku.
     if (!paused) {
       heightVel += (((crouched ? 4.5 : 8.5) - height) * 90 - heightVel * 13) * dt;
