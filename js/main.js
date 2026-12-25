@@ -47,7 +47,7 @@ const uv = new THREE.SpotLight(0x7a2bff, 0, 40, .5, .4, 1);
 uv.position.set(.5, -.5, 0); uv.target.position.set(0, 0, -10);
 camera.add(uv, uv.target);
 // Senter biasa (putih); sinar UV baru ada setelah rangka UV dirakit.
-const beam = new THREE.SpotLight(0xfff0d8, 0, 60, .42, .5, 1);
+const beam = new THREE.SpotLight(0xfff0d8, 0, 80, .42, .5, .3); // decay kecil: redup tapi menjangkau jauh
 beam.position.set(.5, -.5, 0); beam.target.position.set(0, 0, -10);
 camera.add(beam, beam.target);
 
@@ -568,7 +568,7 @@ renderer.setAnimationLoop(t => {
   // Duduk/berdiri halus; monitor tetap menyala sampai kamera benar-benar menjauh.
   if (!paused) sit = THREE.MathUtils.damp(sit, cam >= 0 ? 1 : 0, 5, dt);
   if (cam < 0 && sit < .02) { sit = 0; monitor.hide(); }
-  beam.intensity = lit && cam < 0 && !hiding && !vent && state !== 'cutscene' ? 10 : 0;
+  beam.intensity = lit && cam < 0 && !hiding && !vent && state !== 'cutscene' ? 3 : 0;
   const fov = THREE.MathUtils.lerp(58, monitor.fov(camera.aspect), sit * sit);
   if (Math.abs(camera.fov - fov) > .01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (cam >= 0 && !paused) $('hud').textContent += `\n[1–6] ganti kamera · [E] berdiri`;
