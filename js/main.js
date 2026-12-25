@@ -43,6 +43,16 @@ const [{ scene: house }, { scene: bonnie, animations }, { scene: torch }, { scen
   await Promise.all(['rumah', 'bonnie', 'flashlight', 'fusebox'].map(load));
 scene.add(house);
 house.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+// Karpet di rumah.glb sebidang dengan lantai (dan saling tumpuk): angkat tipis bertingkat.
+house.updateMatrixWorld(true);
+const carpets = [];
+house.traverse(o => { if (o.material?.name === 'galicho') carpets.push(o); });
+carpets.forEach((o, i) => {
+  const at = o.getWorldPosition(new THREE.Vector3());
+  at.y += .08 + i * .03;
+  o.position.copy(o.parent.worldToLocal(at));
+  o.castShadow = false;
+});
 const doorNodes = doors.map(d => house.getObjectByName(d.node)?.children.find(c => /^Door\d*$/.test(c.name)));
 const doorRest = doorNodes.map(n => n?.rotation.y ?? 0);
 
