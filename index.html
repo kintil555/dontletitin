@@ -28,11 +28,16 @@ canvas{display:block;image-rendering:pixelated}
 label{display:block;margin:4px}
 select,input{font:inherit;color:#eee;background:#111;vertical-align:middle}
 #vhs{position:fixed;inset:0;pointer-events:none;z-index:1;background:repeating-linear-gradient(#0000 0 2px,#0004 2px 3px);box-shadow:inset 0 0 18vmax #000c}
+#blanket{position:fixed;left:-3vw;top:-3vh;width:106vw;height:106vh;pointer-events:none;fill:#000;filter:drop-shadow(0 0 14px #000) drop-shadow(0 0 6px #000);animation:breathe 3.6s ease-in-out infinite}
+@keyframes breathe{50%{transform:translateY(1.2vh)}}
 #touch{position:fixed;inset:0;z-index:1;touch-action:none}
 #touch button{position:absolute;width:64px;height:64px;padding:0;border:1px solid #fff6;border-radius:50%;background:#0006}
 button{font:inherit;color:#eee;background:none;border:0;border-bottom:1px solid #fff5;padding:12px 24px;cursor:pointer}
 </style>
-<div id="hud"></div><div id="sub"></div><div id="dot"></div><div id="prompt" hidden><div class="key"><b>[</b><span></span><b>]</b></div><small></small></div><div id="fade"></div>
+<svg id="blanket" viewBox="0 0 100 100" preserveAspectRatio="none" hidden>
+<path d="M0 44C4 48 7 49 11 49H25C32 48 35 32 40 29C45 25 51 24 57 24C65 24 70 27 76 39C82 43 85 47 92 49L100 52L105 52V-5H-5V44Z"/>
+<path d="M0 74C5 79 9 80 15 83C20 84 24 84 30 83H57C62 83 66 79 74 78C83 77 88 76 100 79L105 79V105H-5V74Z"/>
+</svg><div id="hud"></div><div id="sub"></div><div id="dot"></div><div id="prompt" hidden><div class="key"><b>[</b><span></span><b>]</b></div><small></small></div><div id="fade"></div>
 <div id="vhs"></div><div id="touch" hidden></div>
 <div id="menu" class="full"><h1>DON’T LET IT IN</h1><button id="start" disabled>Memuat…</button><button id="resume2" hidden>Lanjutkan malam</button>
 <label>Kesulitan <select id="diff"><option value="easy">Mudah</option><option value="normal">Normal</option><option value="hard">Sulit</option></select></label><p>WASD jalan · mouse lihat · tahan klik kiri dorong pintu · E interaksi · F senter / UV (setelah dirakit) · V lampu senter · R cas senter · G ambil/lempar barang · C jongkok (ventilasi) · 1–6 kamera CCTV · P jeda</p><p>⚠ Jumpscare bersuara sangat keras dan berkedip. Atur volume, terutama bila memakai headphone.</p></div>

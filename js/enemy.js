@@ -45,7 +45,7 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
   let level = { speed: 1, range: 60, stun: 6 };
   let playerRoom, moves; // pelacak pindah ruangan saat dikejar
   let mode, route, goal, wait, stun, bash, step, speed, heading, suspicion, repath, lost, checks, clock, frame, twitch, lastSpot, spin, lean;
-  let alert, startleCd, swing, hits, struck, jerk, jerkT, scared;
+  let drama, act, alert, startleCd, swing, hits, struck, jerk, jerkT, scared;
   const headAt = new THREE.Vector3(), aimHead = new THREE.Vector3();
   const points = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 
@@ -152,10 +152,17 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
       const range = level.range * (crouched ? .6 : 1);
       return stun <= 0 && dist < range && (facing > .25 || dist < (crouched ? 6 : 12)) && sight(p, player);
     },
+    // Apakah dia sudah melihat pemain saat pemain mulai sembunyi (termasuk baru saja lolos dari pandangan).
+    noticed(player, crouched) { return stun <= 0 && (this.sees(player, crouched) || (mode === 'chase' && lost < 1.5)); },
+    // Ketahuan: datangi tempat sembunyi. theatrical = celingukan dulu sebelum menerkam.
+    found(spot, theatrical) {
+      alert = 0; drama = theatrical; act = 0;
+      go(spot, 'hunt');
+    },
     // Suara: diselidiki kalau cukup dekat dan dia tidak sedang mengejar.
     // running = suara lari, langsung dihampiri sambil berlari.
     hear(point, radius, running = false) {
-      if (stun > 0 || mode === 'chase') return false;
+      if (stun > 0 || mode === 'chase' || mode === 'hunt') return false;
       radius *= 1.5;
       if (Math.hypot(point.x - root.position.x, point.z - root.position.z) > radius) return false;
       if (running) { if (mode !== 'rush') startle(); go(point, 'rush'); return true; }
@@ -165,7 +172,7 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
       go(point, 'investigate');
       return true;
     },
-    lure(target) { if (stun <= 0) { suspicion = 0; startle(); go(target, 'investigate'); } },
+    lure(target) { if (stun <= 0 && mode !== 'hunt') { suspicion = 0; startle(); go(target, 'investigate'); } },
     // Jumpscare: kepala diletakkan tepat di depan kamera (at = mata pemain, dir = arah pandang datar).
     scare(dt, at, dir) {
       if (!scared) { mixer.stopAllAction(); rig.restore(); anims.idle?.reset().play(); jerkT = 0; }
@@ -212,6 +219,8 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
         if (mode !== 'chase') { sfx('door_open', p); repath = 0; }
         mode = 'chase'; lost = moves = 0; playerRoom = room(player);
       }
+      // Pemain keluar dari persembunyian sebelum diterkam: kejar lagi.
+      if (!hidden && mode === 'hunt') { mode = 'chase'; lost = moves = repath = 0; playerRoom = room(player); }
       if (hidden && mode === 'chase') { mode = 'search'; checks = 5; route = goal ? path(p, goal) : []; }
 
       if (alert > 0 && mode !== 'chase' && goal) {
@@ -240,6 +249,19 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
         }
       }
 
+      if (mode === 'hunt' && (act > 0 || !route.length || (Math.hypot(goal.x - p.x, goal.z - p.z) < 6 && sight(p, goal)))) {
+        if (!drama) return true;
+        // Basa-basi: celingukan kiri-kanan, lalu pelan menoleh ke persembunyian dan menjerit.
+        const face = Math.atan2(player.x - p.x, player.z - p.z), before = act;
+        act += dt; speed = 0; play('idle');
+        const looking = act < 3.5;
+        turn(looking ? face + Math.PI * .6 + Math.sin(act * 1.8) * 1.4 : face, looking ? 2.2 : 6, dt);
+        root.rotation.y = heading; body.rotation.set(0, 0, 0); body.position.z = 0;
+        if (before < 3.5 && !looking) sfx('alert', p, { range: 130, gain: 1.2 });
+        animate(dt, looking ? .6 : 2.5, looking ? 'walk' : 'alert');
+        return act > 4.6;
+      }
+
       // Berdiri menatap arah pemain saat mulai curiga.
       if (mode !== 'chase' && seen && suspicion > .2) {
         turn(Math.atan2(player.x - p.x, player.z - p.z), 3, dt);
@@ -252,7 +274,7 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
       body.rotation.z = THREE.MathUtils.damp(body.rotation.z, route.length || mode === 'chase' ? 0 : lean, 8, dt);
 
       // Berhenti, melihat kiri-kanan, lalu menentukan tujuan baru.
-      if (!route.length && mode !== 'chase') {
+      if (!route.length && mode !== 'chase' && mode !== 'hunt') {
         if (mode === 'rush') { mode = 'investigate'; wait = 0; }
         speed = 0; play('idle');
         if (wait <= 0) wait = mode === 'investigate' ? 1 : rand(.5, 1.2);
@@ -275,7 +297,7 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor }) {
       const next = route[0];
       if (!next) { play('idle'); animate(dt, 1); return false; }
       const door = inDoor(next.x, next.z, 1.2);
-      const running = mode === 'chase' || mode === 'rush';
+      const running = mode === 'chase' || mode === 'rush' || (mode === 'hunt' && !drama);
       // Titik yang terlalu dekat tidak dipakai untuk arah hadap (sudutnya melompat-lompat).
       const aimAt = route.length > 1 && Math.hypot(next.x - p.x, next.z - p.z) < .8 ? route[1] : next;
       const off = turn(Math.atan2(aimAt.x - p.x, aimAt.z - p.z), running ? 15 : 9, dt);

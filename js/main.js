@@ -178,7 +178,7 @@ const pos = new THREE.Vector3(14, 8.5, 9);
 let yaw = 0, pitch = 0, state = 'menu', cam = -1, flashes = 2, flashT = 0, flashHit = false, charge = 0, power = true, clock = 120, subT = 0;
 let leadYaw = 0, leadPitch = 0, prevYaw = 0, prevPitch = 0; // senter mendahului arah tolehan
 let uvReady = false, lit = false, sit = 0; // sit: 0 berdiri .. 1 duduk menatap monitor
-let paused = false, hiding = null, exposed = false, eyeY = 0, roll = 0;
+let paused = false, hiding = null, eyeY = 0, roll = 0;
 let crouched = false, vent = null, height = 8.5, noise = 0;
 const vel = new THREE.Vector2(); // kecepatan pemain (x, z), punya momentum
 let heightVel = 0;
@@ -367,16 +367,23 @@ function throwItem() {
   items.throwHeld(camera, pos);
 }
 
+function setHiding(value) {
+  hiding = value;
+  $('blanket').toggleAttribute('hidden', !value);
+}
+
 function hide(chosen) {
-  if (hiding) { pos.copy(hiding.back); hiding = null; hand.visible = true; return say('Kamu keluar.'); }
+  if (hiding) { pos.copy(hiding.back); setHiding(null); hand.visible = true; return say('Kamu keluar.'); }
   const spot = chosen ?? HIDES.find(([, x, z]) => near(x, z, 4.5));
   if (!spot) return false;
   const [name, x, z, h, look] = spot;
-  exposed = state === 'night' && enemy.sees(pos, crouched);
+  // Sudah keburu terlihat = ketahuan: langsung diterkam, atau dia pura-pura mencari dulu. Kalau belum, aman.
+  const caught = state === 'night' && enemy.noticed(pos, crouched), drama = Math.random() < .5;
+  if (caught) enemy.found(pos, drama);
   crouched = false;
-  hiding = { back: pos.clone(), height: h };
+  setHiding({ back: pos.clone(), height: h });
   pos.set(x, 8.5, z); yaw = look; pitch = 0; hand.visible = false;
-  say(exposed ? 'Dia melihatmu masuk!' : `Sembunyi di ${name}. [E] keluar.`);
+  say(caught && !drama ? 'Dia melihatmu masuk!' : `Sembunyi di ${name}. [E] keluar.`);
 }
 
 function toggleCrouch() {
@@ -541,7 +548,7 @@ const stick = { x: 0, y: 0 };
 initTouch({ stick, keys, press, look });
 
 async function end(win) {
-  state = 'end'; setCam(-1); focus.set(null); voice?.stop(); sit = 0; monitor.hide(); doorSys.release(); renderer.domElement.style.filter = ''; document.exitPointerLock?.();
+  state = 'end'; setCam(-1); $('blanket').setAttribute('hidden', ''); focus.set(null); voice?.stop(); sit = 0; monitor.hide(); doorSys.release(); renderer.domElement.style.filter = ''; document.exitPointerLock?.();
   if (win) { settings.night = false; save(); }
   else {
     await jumpscare();
@@ -566,7 +573,7 @@ function scareDir(from) {
   return new THREE.Vector3(Math.sin(best), 0, Math.cos(best));
 }
 function jumpscare() {
-  if (hiding) { pos.copy(hiding.back); hiding = null; } // diseret keluar dari persembunyian
+  if (hiding) { pos.copy(hiding.back); setHiding(null); } // diseret keluar dari persembunyian
   hand.visible = false; items.show(false); uv.intensity = beam.intensity = 0;
   retro.setTorch(beam, 0);
   $('hud').textContent = $('sub').textContent = ''; $('dot').hidden = true;
@@ -653,7 +660,7 @@ function update(dt) {
     }
     // Di depan komputer tidak berarti aman: dia tetap bisa melihatmu.
     const target = hiding ? hiding.back : pos;
-    if (enemy.update(dt, target, hiding && !exposed, crouched)) return end(false);
+    if (enemy.update(dt, target, !!hiding, crouched)) return end(false);
     const hh = String(clock / 60 | 0).padStart(2, '0'), mm = String(clock % 60 | 0).padStart(2, '0');
     task = `${hh}.${mm}   ${uvReady ? `UV: ${flashes}/2` : 'Senter biasa'}${items.held ? `   Pegang: ${items.held.label}` : ''}${charging ? `   Mengecas ${charge * 25 | 0}%` : ''}\n` +
       (power ? (uvReady ? 'Awasi CCTV (E di komputer). Tutup pintu.' : 'Rakit senter UV di meja komputer (E).') : 'LISTRIK MATI. Cari kotak sekring di lorong.');
