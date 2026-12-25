@@ -410,7 +410,7 @@ function update(dt) {
     strafe = THREE.MathUtils.clamp(r, -1, 1);
     walk = f < -.3 ? -1 : f > .3 ? 1 : 0;
     // Lari terdengar oleh animatronik.
-    if (state === 'night' && running && (f || r) && (noise -= dt) <= 0) { noise = .6; enemy.hear(pos, 24); }
+    if (state === 'night' && running && (f || r) && (noise -= dt) <= 0) { noise = .6; enemy.hear(pos, 30, true); }
   }
   updateMotion(dt);
   if (hiding || vent) doorSys.release();
