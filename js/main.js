@@ -272,15 +272,10 @@ async function drink() {
   pos.set(33, 8.5, -22); yaw = 0; pitch = -.1;
   tv.visible = true; tv.draw(['!! EMERGENCY ALERT !!', 'A PSYCHOTIC ANIMATRONIC', 'HAS ESCAPED FROM', 'MILITARY CONTAINMENT']);
   $('fade').style.opacity = 0;
-  await wait(2500);
-  document.exitPointerLock?.();
-  await story([
-    'PERINGATAN DARURAT\nSebuah animatronik psikopat lepas dari penangkaran militer.',
-    'LANGKAH 1\nTutup pintu rumah rapat-rapat.',
-    'LANGKAH 2\nSinari dengan sinar UV. Dia akan buta sejenak.',
-    'LANGKAH 3\nJika dia sudah masuk, lempar benda untuk mengalihkan perhatiannya.',
-  ]);
+  // Tanpa dialog teks: pemain menonton siaran TV, petunjuknya muncul di layar TV.
+  await tween(5, () => {});
   tv.draw(['SHUT THE DOORS', 'USE UV LIGHT', 'DISTRACT IT']);
+  await tween(5, () => {});
   startNight();
 }
 
