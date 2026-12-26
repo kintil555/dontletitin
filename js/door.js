@@ -5,7 +5,7 @@ import { doors, inDoor } from './world.js';
 const MAX = 1.7, SHUT = .2, REACH = 7, LET_GO = 12;
 const clamp = THREE.MathUtils.clamp;
 
-export function createDoors(house, { onMove, onShut }) {
+export function createDoors(house, { onMove, onShut, onSlide }) {
   house.updateMatrixWorld(true);
   const leaves = doors.map(d => {
     const node = house.getObjectByName(d.node)?.children.find(c => /^Door\d*$/.test(c.name));
@@ -98,6 +98,7 @@ export function createDoors(house, { onMove, onShut }) {
           d.angle = 0; l.vel = Math.max(0, l.vel);
         } else if (d.angle > MAX) { d.angle = MAX; l.vel *= -.25; } // memantul di batas ayun
         d.closed = d.angle < SHUT;
+        onSlide(d, Math.abs(d.angle - before) / dt);
         const shaking = l.shake > 0;
         if (shaking) l.shake = Math.max(0, l.shake - dt);
         if (d.angle !== before || shaking) {

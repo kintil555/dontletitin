@@ -1,7 +1,7 @@
 // Audio 3D: volume dan arah mengikuti jarak (HRTF), suara di balik dinding atau pintu tertutup teredam.
 import { sight } from './world.js';
 
-const FILES = ['door_open', 'door_close', 'walk', 'jumpscare', 'alert', 'tv', 'distortion'];
+const FILES = ['door_open', 'door_close', 'walk', 'jumpscare', 'alert', 'tv', 'distortion', 'door_shut', 'door_creak.wav', 'door_latch.wav'];
 
 export function createAudio(volume) {
   const ac = new AudioContext(), master = ac.createGain(), sounds = {}, live = new Set();
@@ -9,7 +9,8 @@ export function createAudio(volume) {
   master.gain.value = volume;
   master.connect(ac.destination);
   const ready = Promise.all(FILES.map(async n => {
-    sounds[n] = await ac.decodeAudioData(await (await fetch(`assets/${n}.mp3`)).arrayBuffer());
+    const [key, ext = 'mp3'] = n.split('.');
+    sounds[key] = await ac.decodeAudioData(await (await fetch(`assets/${key}.${ext}`)).arrayBuffer());
   })).catch(err => console.warn('Suara gagal dimuat', err));
 
   // Suara sintetis (tanpa berkas): desis TV, napas berat, dan megap-megap.
@@ -30,6 +31,7 @@ export function createAudio(volume) {
     else node.setPosition(at.x, y, at.z); // Firefox lama
   };
 
+  const creaks = [];
   return {
     ac, master, ready,
     // at kosong = suara 2D (milik pemain sendiri). range = jarak saat suara hilang.
@@ -53,7 +55,28 @@ export function createAudio(volume) {
       }
       node.connect(master);
       src.start();
+      src.level = level;
       return src;
+    },
+    // Derit pintu: dipanggil tiap frame. Keras dan nadanya mengikuti kecepatan sudut, lamanya mengikuti gerak pintu.
+    creak(id, at, speed) {
+      const moving = speed > .08, t = ac.currentTime, k = Math.min(1, speed / 4);
+      let c = creaks[id];
+      if (moving) {
+        if (!c) {
+          const src = this.play('door_creak', at, { gain: 0, loop: true, through: true });
+          if (!src) return;
+          c = creaks[id] = { src };
+        }
+        c.last = t;
+      }
+      if (!c) return;
+      const g = c.src.level.gain;
+      g.cancelScheduledValues(t);
+      g.setTargetAtTime(moving ? .1 + .45 * Math.sqrt(k) : 0, t, moving ? .05 : .07); // fade masuk / keluar
+      g.setTargetAtTime(0, t + .15, .07); // tetap meredup kalau pembaruan berhenti
+      if (moving) c.src.playbackRate.setTargetAtTime(.7 + .55 * k, t, .06);
+      if (t - c.last > .5) { c.src.stop(); delete creaks[id]; }
     },
     // Posisi dan arah pendengar; sumber yang bergerak ikut diperbarui.
     listen(pos, y, yaw) {

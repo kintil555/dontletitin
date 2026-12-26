@@ -151,10 +151,12 @@ const vents = createVents(house);
 const doorSys = createDoors(house, {
   onMove(d, before, shaking) {
     lamp.shadow.needsUpdate = true;
-    if (before === 0 && !shaking) sfx('door_open', doorAt(d), { through: true }); // kerit saat mulai dibuka
+    if (before === 0 && !shaking) sfx('door_latch', doorAt(d), { gain: .5, through: true }); // klik kait saat mulai dibuka
   },
+  onSlide(d, speed) { audio.creak(doors.indexOf(d), doorAt(d), speed); },
   onShut(d, speed) {
-    sfx('door_close', doorAt(d), speed > 2.5 ? { gain: 1.6, range: 120, through: true } : { through: true });
+    // Makin kencang ditutup, makin keras dentumnya.
+    sfx('door_shut', doorAt(d), { gain: Math.min(1.6, .35 + speed * .3), rate: .95 + Math.random() * .1, range: speed > 2.5 ? 120 : 70, through: true });
     if (speed > 2.5 && state === 'night') enemy.hear(doorAt(d), 40); // bantingan terdengar animatronik
   },
 });
