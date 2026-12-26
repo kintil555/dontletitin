@@ -5,8 +5,10 @@ import { createFilter } from './filter.js';
 
 const MAX_HEIGHT = 720;
 
-export function createRetro(renderer) {
-  const fx = createFx(renderer), filter = createFilter(fx.draw);
+// mobile: tanpa filter blur/unsharp (4 pass penuh), efek lebih ringan, dan resolusi mengikuti FPS.
+export function createRetro(renderer, mobile = false) {
+  const fx = createFx(renderer, mobile), filter = mobile ? null : createFilter(fx.draw);
+  let limit = mobile ? 540 : MAX_HEIGHT, ceiling = MAX_HEIGHT, time = 0, frames = 0, smooth = 0;
   const material = new THREE.ShaderMaterial({
     uniforms: { map: { value: null }, bloom: { value: null }, glow: { value: 0 }, curve: { value: new THREE.Vector2(.045, .07) }, ir: { value: 0 }, time: { value: 0 }, mask: { value: null }, outline: { value: 0 }, texel: { value: new THREE.Vector2() } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
@@ -51,13 +53,25 @@ export function createRetro(renderer) {
   const mark = (nodes, on) => { for (const n of nodes) n.traverse(o => on ? o.layers.enable(1) : o.layers.disable(1)); };
   return {
     resize(width, height) {
-      const HEIGHT = Math.round(Math.min(MAX_HEIGHT, Math.max(360, height * devicePixelRatio)));
+      const HEIGHT = Math.round(Math.min(limit, Math.max(360, height * devicePixelRatio)));
       const w = Math.round(HEIGHT * width / height);
       renderer.setSize(w, HEIGHT, false);
       fx.resize(w, HEIGHT);
       mask.setSize(w, HEIGHT); material.uniforms.texel.value.set(1 / w, 1 / HEIGHT);
-      filter.resize(w, HEIGHT);
+      filter?.resize(w, HEIGHT);
       Object.assign(renderer.domElement.style, { width: `${width}px`, height: `${height}px` });
+    },
+    // Rata-rata 2 detik. true = batas resolusi berubah. Level yang pernah terlalu berat tidak dicoba lagi.
+    adapt(dt) {
+      if (dt <= 0 || dt > .25) return false; // abaikan sendatan sesaat (pindah tab, kompilasi)
+      time += dt; frames++;
+      if (time < 2) return false;
+      const ms = time / frames * 1000, before = limit;
+      time = frames = 0;
+      smooth = ms < 18 ? smooth + 1 : 0;
+      if (ms > 24 && limit > 360) { limit -= 90; ceiling = limit; }
+      else if (smooth >= 3 && limit < ceiling) { limit += 90; smooth = 0; }
+      return limit !== before;
     },
     setIR(on) { material.uniforms.ir.value = on ? 1 : 0; },
     setEffects(on) { fx.setEnabled(on); },
@@ -80,7 +94,8 @@ export function createRetro(renderer) {
         renderer.setRenderTarget(mask); renderer.clear(); renderer.render(scene, camera);
         camera.layers.mask = layers; scene.overrideMaterial = null;
       }
-      filter.render(material);
+      if (filter) filter.render(material);
+      else fx.draw(material, null);
     },
   };
 }

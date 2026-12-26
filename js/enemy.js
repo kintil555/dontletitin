@@ -29,7 +29,7 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor, stomp }) {
   eye.target.position.set(0, 4, 14);
   // Bayangan mata: dinding dan pintu menahan cahayanya. Diperbarui ±15 fps.
   eye.castShadow = true;
-  eye.shadow.mapSize.set(512, 512); eye.shadow.camera.near = .5; eye.shadow.camera.far = 80;
+  eye.shadow.mapSize.setScalar(matchMedia('(pointer: coarse)').matches ? 256 : 512); eye.shadow.camera.near = .5; eye.shadow.camera.far = 80;
   eye.shadow.bias = -.001; eye.shadow.normalBias = .25; eye.shadow.autoUpdate = false;
   body.add(model);
   // Lampu mata tidak ikut disembunyikan: jumlah lampu berubah = semua shader dikompilasi ulang (patah-patah).
@@ -238,7 +238,7 @@ export function createEnemy(scene, model, clips, { sfx, bashDoor, stomp }) {
     update(dt, player, hidden, crouched = false) {
       const p = root.position, dist = Math.hypot(player.x - p.x, player.z - p.z);
       light(stun <= 0);
-      if ((shadowWait -= dt) <= 0 && stun <= 0 && dist < 90) { shadowWait = 1 / 15; eye.shadow.needsUpdate = true; }
+      if ((shadowWait -= dt) <= 0 && stun <= 0 && dist < 90) { shadowWait = 1 / (matchMedia('(pointer: coarse)').matches ? 8 : 15); eye.shadow.needsUpdate = true; }
       clock += dt;
       startleCd -= dt;
       if (stun > 0) {

@@ -26,10 +26,11 @@ THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const $ = id => document.getElementById(id);
-const renderer = new THREE.WebGLRenderer();
+// Minta GPU performa tinggi; antialias layar tidak perlu karena adegan digambar ke render target.
+const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance', antialias: false });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
-const retro = createRetro(renderer);
+const retro = createRetro(renderer, isTouch);
 const handheld = createHandheld();
 confineLamp();
 document.body.prepend(renderer.domElement);
@@ -50,7 +51,7 @@ const ambient = new THREE.HemisphereLight(0x3a4668, 0x0a0806, .18);
 scene.add(ambient);
 const lamp = new THREE.PointLight(0xffc880, 80, 48, 1.2);
 lamp.position.set(43.8, 12, 11.5);
-lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); lamp.shadow.radius = 4; lamp.shadow.bias = -.0005; lamp.shadow.normalBias = .2;
+lamp.castShadow = true; lamp.shadow.mapSize.setScalar(isTouch ? 512 : 1024); lamp.shadow.radius = 4; lamp.shadow.bias = -.0005; lamp.shadow.normalBias = .2;
 lamp.shadow.autoUpdate = false; lamp.shadow.needsUpdate = true; // bayangan dihitung hanya saat pintu bergerak
 scene.add(lamp);
 // Cahaya redup di sekitar pemain supaya tetap bisa berjalan dalam gelap.
@@ -689,7 +690,12 @@ const touch = isTouch ? createTouch({
 if (isTouch) $('help').textContent = 'Joystick kiri: jalan (dorong jauh = lari) · geser kanan: lihat · tombol muncul saat bisa dipakai · pintu: tahan lalu geser tombol PINTU, atau ketuk';
 
 // Layar penuh dan mendatar (browser yang tidak mendukung mengabaikannya).
+// Layar HP tidak meredup/mati selagi bermain (kunci lepas sendiri saat tab disembunyikan).
+const keepAwake = () => { if (isTouch) navigator.wakeLock?.request('screen').catch(() => {}); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+
 async function goFullscreen() {
+  keepAwake();
   if (!isTouch || document.fullscreenElement) return;
   try { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); } catch {}
 }
@@ -912,6 +918,7 @@ function update(dt) {
 const clockT = new THREE.Timer();
 renderer.setAnimationLoop(t => {
   clockT.update(t);
+  if (isTouch && !paused && state !== 'menu' && state !== 'end' && retro.adapt(clockT.getDelta())) resize();
   const dt = THREE.MathUtils.clamp(clockT.getDelta(), 0, .05); // delta pertama bisa negatif setelah loading lama
   update(dt);
   if (scare) return updateScare(dt);

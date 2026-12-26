@@ -163,9 +163,9 @@ const BLUR = `uniform sampler2D map; uniform vec2 dir; varying vec2 vUv;
     gl_FragColor = vec4(tap(0.) * .227 + (tap(1.385) + tap(-1.385)) * .316 + (tap(3.231) + tap(-3.231)) * .0705, 1.);
   }`;
 
-export function createFx(renderer) {
+export function createFx(renderer, mobile = false) {
   const rt = (options = {}) => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, ...options });
-  const scene = rt({ depthBuffer: true, samples: 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
+  const scene = rt({ depthBuffer: true, samples: mobile ? 2 : 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
   const ao = rt(), aoTmp = rt(), lit = rt(), bloomA = rt(), bloomB = rt();
   const shared = {
     tDepth: { value: scene.depthTexture }, proj: { value: new THREE.Matrix4() }, invProj: { value: new THREE.Matrix4() },
@@ -173,13 +173,14 @@ export function createFx(renderer) {
   };
   const pass = (fragmentShader, uniforms) =>
     new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false });
-  const aoPass = pass(AO, shared);
+  const aoPass = pass(mobile ? AO.replace('SLICES = 3, STEPS = 6', 'SLICES = 2, STEPS = 4') : AO, shared);
   const aoBlur = pass(AO_BLUR, { ...shared, tAO: { value: null }, dir: { value: new THREE.Vector2() } });
   const denoise = (from, to, x, y) => {
     aoBlur.uniforms.tAO.value = from.texture; aoBlur.uniforms.dir.value.set(x, y);
     draw(aoBlur, to);
   };
-  const lightPass = pass(LIGHT, {
+  // HP: tanpa SSR (28 langkah per piksel) dan berkas senter lebih kasar.
+  const lightPass = pass(mobile ? LIGHT.replace('if (flatness > 0.)', 'if (false)').replace('/ 20., t', '/ 10., t').replace('i < 20; i++, t', 'i < 10; i++, t') : LIGHT, {
     ...shared, tColor: { value: scene.texture }, tAO: { value: ao.texture }, camWorld: { value: new THREE.Matrix4() },
     lampPos: { value: new THREE.Vector3() }, scatter: { value: 0 },
     torchPos: { value: new THREE.Vector3() }, torchDir: { value: new THREE.Vector3(0, 0, -1) }, torchColor: { value: new THREE.Color(0) },
@@ -213,7 +214,9 @@ export function createFx(renderer) {
       u.torchColor.value.copy(light.color).multiplyScalar(light.intensity ? strength : 0);
     },
     resize(w, h) {
-      scene.setSize(w, h); ao.setSize(w, h); aoTmp.setSize(w, h); lit.setSize(w, h);
+      const half = mobile ? .5 : 1;
+      scene.setSize(w, h); lit.setSize(w, h);
+      ao.setSize(Math.ceil(w * half), Math.ceil(h * half)); aoTmp.setSize(Math.ceil(w * half), Math.ceil(h * half));
       bloomA.setSize(Math.ceil(w / 4), Math.ceil(h / 4)); bloomB.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
       shared.texel.value.set(1 / w, 1 / h);
       spread = h / 360;

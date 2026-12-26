@@ -17,6 +17,7 @@ Game horor web (Three.js 0.186). Jalankan: `python3 -m http.server`, lalu buka h
 - `js/fx.js`: ambient occlusion, refleksi SSR, hamburan cahaya lampu, bloom (bisa dimatikan di menu jeda)
 - `js/cull.js`: occlusion culling (occlusion query GPU)
 - `js/touch.js`: kontrol HP (joystick nipplejs, tombol kontekstual, geser pintu)
+- Mode HP: resolusi 360–720p mengikuti FPS, tanpa filter layar, efek cahaya diringankan (`js/retro.js`, `js/fx.js`)
 - `js/light.js`: membatasi lampu ke ruang komputer
 - `js/furniture.js`: pintu lemari dan kulkas untuk animasi sembunyi
 - `js/door.js`: pintu berfisika (tahan klik kiri, dorong dengan mouse, mundur untuk menutup)
