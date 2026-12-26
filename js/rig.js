@@ -28,6 +28,9 @@ export function createRig(model, body) {
 
   return {
     head: bones.head,
+    legs: ['L', 'R'].map(s => ({ thigh: find(`${s}_Thigh`), calf: find(`${s}_Calf`), foot: find(`${s}_Foot`) })),
+    // Simpan rotasi asli tulang di luar pose (kaki) supaya ikut dipulihkan restore().
+    keep(bone) { if (!saved.has(bone)) saved.set(bone, bone.quaternion.clone()); },
     // Harus dipanggil sebelum mixer.update supaya tambahan pose tidak menumpuk.
     restore() { for (const [bone, q] of saved) bone.quaternion.copy(q); saved.clear(); },
     // pose: { tulang: [x, y, z] dalam radian }. x positif = menunduk / rahang membuka, lengan negatif = terangkat ke depan.

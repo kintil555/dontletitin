@@ -131,7 +131,7 @@ function initAudio() {
 }
 const sfx = (name, at, opts) => audio.play(name, at, opts);
 
-let shake = 0, scare = null, aimT = 0, voice = null, buzz = null;
+let shake = 0, quake = 0, quakeT = 0, scare = null, aimT = 0, voice = null, buzz = null;
 const HOLD = 22, RECOVER = 10; // detik: kuat menahan napas di persembunyian, pulih penuh di luar
 let air = 1, breathT = 0;
 const TV_AT = { x: 34, z: -36 }, TV_NOISE = 5, TV_GAP = [45, 90]; // detik; jeda minimum mencegah desis beruntun
@@ -139,6 +139,13 @@ const TV_HINT = ['SHUT THE DOORS', 'BUILD A UV LIGHT', 'DISTRACT IT'];
 let tvWait = 0, tvNoise = 0, tvFrame = 0, hiss = null;
 const enemy = createEnemy(scene, bonnie, animations, {
   sfx,
+  // Hentakan langkah: makin dekat makin terasa di kamera.
+  stomp(at, power) {
+    const near = 1 - Math.hypot(at.x - pos.x, at.z - pos.z) / 35;
+    if (near <= 0) return;
+    const hit = power * near * near;
+    if (hit > quake * Math.exp(-9 * quakeT)) { quake = hit; quakeT = 0; }
+  },
   bashDoor(door, burst) {
     const i = doors.indexOf(door), d = doorDist(door);
     doorSys.hit(i);
@@ -682,7 +689,7 @@ function resetNight() {
   enemy.reset(); enemy.show(false);
   pos.set(14, 8.5, 9); lastPos.copy(pos); vel.set(0, 0);
   yaw = prevYaw = lastYaw = 0; pitch = prevPitch = 1.1; leadYaw = leadPitch = 0;
-  flashes = 2; flashT = charge = noise = subT = shake = sit = 0; flashHit = false;
+  flashes = 2; flashT = charge = noise = subT = shake = quake = sit = 0; flashHit = false;
   air = 1; breathT = 0; stopHiss(); $('choke').style.opacity = 0;
   clock = 120; power = true; uvReady = lit = crouched = false; frame.visible = true;
   cam = -1; hiding = vent = null; setHiding(null);
@@ -888,6 +895,14 @@ renderer.setAnimationLoop(t => {
       from + Math.atan2(Math.sin(face - from), Math.cos(face - from)) * s,
       camera.rotation.z * (1 - s),
     );
+  }
+  // Getar hentakan langkah animatronik; ditambahkan terakhir supaya terasa juga saat duduk di CCTV.
+  if (quake > 0 && !paused) {
+    const q = quake * Math.exp(-9 * (quakeT += dt));
+    camera.position.y -= Math.cos(quakeT * 45) * q * .35;
+    camera.rotation.x += Math.sin(quakeT * 53) * q * .018;
+    camera.rotation.z += Math.sin(quakeT * 37) * q * .025;
+    if (q < .005) quake = 0;
   }
   retro.setEffects(settings.light);
   updateShadows();
