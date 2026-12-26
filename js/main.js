@@ -12,6 +12,7 @@ import { createDoors } from './door.js';
 import { createItems } from './items.js';
 import { createAudio } from './audio.js';
 import { createHandheld } from './handheld.js';
+import { createCookie } from './cookie.js';
 import { createDebug } from './debug.js';
 import { FILTER_DEFAULT } from './filter.js';
 import { createMonitor } from './monitor.js';
@@ -59,7 +60,8 @@ const uv = new THREE.SpotLight(0x7a2bff, 0, 40, .5, .4, 1);
 uv.position.set(.5, -.5, 0); uv.target.position.set(0, 0, -10);
 camera.add(uv, uv.target);
 // Senter biasa (putih); sinar UV baru ada setelah rangka UV dirakit.
-const beam = new THREE.SpotLight(0xfff0d8, 0, 80, .42, .5, .3); // decay kecil: redup tapi menjangkau jauh
+const beam = new THREE.SpotLight(0xfff0d8, 0, 80, .42, .2, .3); // decay kecil: redup tapi menjangkau jauh
+beam.map = uv.map = createCookie(); // pola sorot senter; tepinya dibentuk tekstur, jadi penumbra kecil
 beam.position.set(.5, -.5, 0); beam.target.position.set(0, 0, -10);
 camera.add(beam, beam.target);
 
@@ -866,7 +868,7 @@ renderer.setAnimationLoop(t => {
   // Duduk/berdiri halus; monitor tetap menyala sampai kamera benar-benar menjauh.
   if (!paused) sit = THREE.MathUtils.damp(sit, cam >= 0 ? 1 : 0, 5, dt);
   if (cam < 0 && sit < .02) { sit = 0; monitor.hide(); }
-  beam.intensity = lit && cam < 0 && !hiding && !vent && state !== 'cutscene' ? 3 : 0;
+  beam.intensity = lit && cam < 0 && !hiding && !vent && state !== 'cutscene' ? 1.8 : 0;
   const fov = THREE.MathUtils.lerp(FOV, monitor.fov(camera.aspect), sit * sit);
   if (Math.abs(camera.fov - fov) > .01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (cam >= 0 && !paused && !isTouch) $('hud').textContent += `\n[1–6] ganti kamera · [E] berdiri`;
@@ -926,7 +928,7 @@ renderer.setAnimationLoop(t => {
   retro.setEffects(settings.light);
   updateShadows();
   retro.setLamp(lamp);
-  retro.setTorch(uv.intensity ? uv : beam, uv.intensity ? .001 : .006);
+  retro.setTorch(uv.intensity ? uv : beam, uv.intensity ? .001 : .0035);
   retro.render(scene, camera);
   focus.place();
   touch?.update(touchContext());

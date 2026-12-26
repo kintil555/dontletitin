@@ -20,6 +20,7 @@ Game horor web (Three.js 0.186). Jalankan: `python3 -m http.server`, lalu buka h
 - `js/door.js`: pintu berfisika (tahan klik kiri, dorong dengan mouse, mundur untuk menutup)
 - `js/world.js`: tabrakan, pintu, pathfinding
 - `js/rig.js`: pose tambahan animatronik (lari, waspada, dobrak, jumpscare)
+- `js/cookie.js`: tekstur pola sorot senter
 - `js/filter.js`: blur, blur horizontal, dan unsharp mask layar
 - `js/debug.js`: panel debug filter (F2)
 - `js/step.js`: putar badan dengan langkah kaki (kaki tumpu dikunci dengan IK)
