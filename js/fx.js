@@ -24,20 +24,56 @@ const COMMON = `
     return (mod(q.x * 4. + q.y * 7., 16.) + .5) / 16.;
   }`;
 
+// GTAO (Jimenez dkk., "ground truth AO"): cari sudut horizon di tiap irisan, lalu integralkan secara analitik.
 const AO = `${COMMON}
-  const float RADIUS = 2.4; // sekitar 45 cm dalam skala rumah
+  const float RADIUS = 3.; // sekitar 55 cm dalam skala rumah
+  const int SLICES = 3, STEPS = 6;
+  const float HALF_PI = 1.5708;
+  float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
+  void main() {
+    if (depthAt(vUv) >= 1.) { gl_FragColor = vec4(1.); return; }
+    vec3 p = viewPos(vUv), n = viewNormal(vUv, p), v = normalize(-p);
+    p += n * .02; // cegah permukaan menutupi dirinya sendiri
+    float radiusPx = min(.5 * RADIUS * proj[1][1] / (-p.z), .2) / texel.y;
+    float turn = ign(gl_FragCoord.xy), jitter = ign(gl_FragCoord.yx + 17.), visible = 0.;
+    for (int i = 0; i < SLICES; i++) {
+      float phi = (float(i) + turn) * 3.14159 / float(SLICES);
+      vec2 dir = vec2(cos(phi), sin(phi));
+      vec3 ortho = vec3(dir, 0.) - v * dot(vec3(dir, 0.), v), axis = normalize(cross(ortho, v));
+      vec3 flatN = n - axis * dot(n, axis);
+      float len = max(length(flatN), 1e-4), cosG = clamp(dot(flatN, v) / len, -1., 1.);
+      float gamma = sign(dot(ortho, flatN)) * acos(cosG);
+      vec2 low = vec2(cos(gamma + HALF_PI), cos(gamma - HALF_PI)), top = low; // x: arah +dir, y: arah -dir
+      for (int j = 0; j < STEPS; j++) {
+        float k = (float(j) + jitter) / float(STEPS);
+        vec2 offset = dir * max(k * k * radiusPx, float(j) + 1.) * texel;
+        vec3 a = viewPos(vUv + offset) - p, b = viewPos(vUv - offset) - p;
+        float la = max(length(a), 1e-4), lb = max(length(b), 1e-4);
+        // Sampel jauh memudar, supaya benda di latar depan tidak membuat lingkaran gelap.
+        top.x = max(top.x, mix(low.x, dot(a, v) / la, clamp(2. - 2. * la / RADIUS, 0., 1.)));
+        top.y = max(top.y, mix(low.y, dot(b, v) / lb, clamp(2. - 2. * lb / RADIUS, 0., 1.)));
+      }
+      float h0 = gamma + max(-acos(clamp(top.y, -1., 1.)) - gamma, -HALF_PI);
+      float h1 = gamma + min(acos(clamp(top.x, -1., 1.)) - gamma, HALF_PI);
+      float sinG = sin(gamma);
+      visible += len * .25 * (-cos(2. * h0 - gamma) - cos(2. * h1 - gamma) + 2. * cosG + 2. * (h0 + h1) * sinG);
+    }
+    gl_FragColor = vec4(vec3(pow(clamp(visible / float(SLICES), 0., 1.), 1.6)), 1.);
+  }`;
+
+// Blur sadar tepi: hanya mencampur piksel yang berada di bidang yang sama.
+const AO_BLUR = `${COMMON}
+  uniform sampler2D tAO; uniform vec2 dir;
   void main() {
     if (depthAt(vUv) >= 1.) { gl_FragColor = vec4(1.); return; }
     vec3 p = viewPos(vUv), n = viewNormal(vUv, p);
-    float screen = min(.15, RADIUS * proj[1][1] / (-p.z) * .5), turn = noise4(gl_FragCoord.xy) * 6.2831, occ = 0.;
-    vec2 aspect = vec2(texel.x / texel.y, 1.);
-    for (int i = 0; i < 12; i++) {
-      float k = (float(i) + .5) / 12., a = turn + float(i) * 2.39996;
-      vec3 v = viewPos(vUv + vec2(cos(a), sin(a)) * aspect * screen * sqrt(k)) - p;
-      float d2 = dot(v, v);
-      occ += max(0., dot(n, v) * inversesqrt(d2 + 1e-4) - .08) * max(0., 1. - d2 / (RADIUS * RADIUS));
+    float sum = 0., total = 0., sharp = 60. / -p.z;
+    for (int i = -4; i <= 4; i++) {
+      vec2 uv = vUv + dir * texel * float(i);
+      float w = exp(-float(i * i) / 12.) * exp(-abs(dot(n, viewPos(uv) - p)) * sharp);
+      sum += texture2D(tAO, uv).r * w; total += w;
     }
-    gl_FragColor = vec4(vec3(clamp(1. - occ / 12. * 2.6, 0., 1.)), 1.);
+    gl_FragColor = vec4(vec3(sum / total), 1.);
   }`;
 
 const LIGHT = `${COMMON}
@@ -52,15 +88,6 @@ const LIGHT = `${COMMON}
       sum += smoothstep(.9, .97, dot(v / d, torchDir)) * smoothstep(.5, 4., d) / (1. + d * d * .012) * len;
     }
     return sum;
-  }
-  float blurredAO(float z) {
-    float sum = 0., weight = 0.;
-    for (int x = -2; x < 2; x++) for (int y = -2; y < 2; y++) {
-      vec2 uv = vUv + (vec2(x, y) + .5) * texel;
-      float w = 1. / (.05 + abs(viewPos(uv).z - z));
-      sum += texture2D(tAO, uv).r * w; weight += w;
-    }
-    return sum / weight;
   }
   vec3 project(vec3 p) {
     vec4 c = proj * vec4(p, 1.);
@@ -102,7 +129,9 @@ const LIGHT = `${COMMON}
     vec3 color = texture2D(tColor, vUv).rgb, p = viewPos(vUv);
     mat3 toWorld = mat3(camWorld);
     if (depthAt(vUv) < 1.) {
-      color *= mix(1., blurredAO(p.z), .9);
+      // AO hanya meredam cahaya tidak langsung: area yang tersorot terang tidak ikut digelapkan.
+      float lit = smoothstep(.15, 1.2, dot(color, vec3(.2126, .7152, .0722)));
+      color *= mix(1., texture2D(tAO, vUv).r, 1. - lit * .7);
       vec3 n = viewNormal(vUv, p);
       float flatness = smoothstep(.9, .98, (toWorld * n).y); // hanya lantai dan permukaan datar
       if (flatness > 0.) {
@@ -137,7 +166,7 @@ const BLUR = `uniform sampler2D map; uniform vec2 dir; varying vec2 vUv;
 export function createFx(renderer) {
   const rt = (options = {}) => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, ...options });
   const scene = rt({ depthBuffer: true, samples: 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
-  const ao = rt(), lit = rt(), bloomA = rt(), bloomB = rt();
+  const ao = rt(), aoTmp = rt(), lit = rt(), bloomA = rt(), bloomB = rt();
   const shared = {
     tDepth: { value: scene.depthTexture }, proj: { value: new THREE.Matrix4() }, invProj: { value: new THREE.Matrix4() },
     texel: { value: new THREE.Vector2() },
@@ -145,6 +174,11 @@ export function createFx(renderer) {
   const pass = (fragmentShader, uniforms) =>
     new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false });
   const aoPass = pass(AO, shared);
+  const aoBlur = pass(AO_BLUR, { ...shared, tAO: { value: null }, dir: { value: new THREE.Vector2() } });
+  const denoise = (from, to, x, y) => {
+    aoBlur.uniforms.tAO.value = from.texture; aoBlur.uniforms.dir.value.set(x, y);
+    draw(aoBlur, to);
+  };
   const lightPass = pass(LIGHT, {
     ...shared, tColor: { value: scene.texture }, tAO: { value: ao.texture }, camWorld: { value: new THREE.Matrix4() },
     lampPos: { value: new THREE.Vector3() }, scatter: { value: 0 },
@@ -179,7 +213,7 @@ export function createFx(renderer) {
       u.torchColor.value.copy(light.color).multiplyScalar(light.intensity ? strength : 0);
     },
     resize(w, h) {
-      scene.setSize(w, h); ao.setSize(w, h); lit.setSize(w, h);
+      scene.setSize(w, h); ao.setSize(w, h); aoTmp.setSize(w, h); lit.setSize(w, h);
       bloomA.setSize(Math.ceil(w / 4), Math.ceil(h / 4)); bloomB.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
       shared.texel.value.set(1 / w, 1 / h);
       spread = h / 360;
@@ -195,6 +229,8 @@ export function createFx(renderer) {
       shared.invProj.value.copy(camera.projectionMatrixInverse);
       lightPass.uniforms.camWorld.value.copy(camera.matrixWorld);
       draw(aoPass, ao);
+      denoise(ao, aoTmp, 1, 0);
+      denoise(aoTmp, ao, 0, 1);
       draw(lightPass, lit);
       const x = spread / bloomA.width, y = spread / bloomA.height;
       draw(brightPass, bloomA);
