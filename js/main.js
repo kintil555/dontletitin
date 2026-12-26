@@ -10,6 +10,7 @@ import { confineLamp } from './light.js';
 import { createVents, VENTS } from './vent.js';
 import { createDoors } from './door.js';
 import { createItems } from './items.js';
+import { createFurniture } from './furniture.js';
 import { createAudio } from './audio.js';
 import { createHandheld } from './handheld.js';
 import { createCookie } from './cookie.js';
@@ -164,6 +165,7 @@ const enemy = createEnemy(scene, bonnie, animations, {
 });
 enemy.show(false);
 const vents = createVents(house);
+const furniture = createFurniture(house);
 const doorSys = createDoors(house, {
   onMove(d, before, shaking) {
     lamp.shadow.needsUpdate = true;
@@ -196,21 +198,30 @@ const tv = createTV(house, scene);
 const focus = createFocus({ house, camera, retro });
 const node = name => house.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(name));
 const computerParts = ['Gaming Chair', 'Gaming Desk With Monitor Shelf', '34-Inch Curved Ultrawide Monitor BLACK'].map(node).filter(Boolean);
-const hideNodes = ['Ultima Upholstered King Bed', 'Wardrobe Closet'].map(node); // urutan sama dengan HIDES
+// urutan sama dengan HIDES
+const hideNodes = [
+  [node('Ultima Upholstered King Bed')],
+  [node('Wardrobe Closet'), ...furniture.pivots('lemari')],
+  [...['045', '034', '012'].map(n => node(`Refrigerator.${n}`)), ...furniture.pivots('kulkas')],
+];
 const leaves = doors.map(d => node(d.node)?.children.find(c => /^Door\d*$/.test(c.name)));
 const keys = new Set();
 const pos = new THREE.Vector3(14, 8.5, 9);
 let yaw = 0, pitch = 0, state = 'menu', cam = -1, flashes = 2, flashT = 0, flashHit = false, charge = 0, power = true, clock = 120, subT = 0;
 let leadYaw = 0, leadPitch = 0, prevYaw = 0, prevPitch = 0; // senter mendahului arah tolehan
 let uvReady = false, lit = false, sit = 0; // sit: 0 berdiri .. 1 duduk menatap monitor
-let paused = false, hiding = null, eyeY = 0, roll = 0;
+let paused = false, moving = false, hiding = null, eyeY = 0, roll = 0;
 let crouched = false, vent = null, height = 8.5, noise = 0;
 const vel = new THREE.Vector2(); // kecepatan pemain (x, z), punya momentum
 let heightVel = 0;
 let walk = 0, bobPhase = 0, bobAmp = 0, tilt = 0, strafe = 0, lastYaw = 0;
 const lastPos = pos.clone(), handRest = hand.position.clone();
-const HIDES = [ // [nama, x, z, tinggi kamera, arah pandang]
-  ['kolong kasur', 11, 17, 2.2, -Math.PI / 2], ['lemari', 17, 14, 7, Math.PI / 2],
+// Tempat sembunyi. [x, z] = titik terdekat untuk tombol E; front = berdiri di depan; inside = posisi di dalam;
+// h = tinggi kamera di dalam; look = arah pandang keluar; peek = posisi mengintip setelah pintu tertutup.
+const HIDES = [
+  { name: 'kolong kasur', x: 11, z: 17, front: [11, 13], inside: [11, 17], h: 2.2, look: -Math.PI / 2 },
+  { name: 'lemari', x: 17, z: 14, front: [14.5, 14.6], inside: [20.3, 14.6], peek: [17.7, 14.6], h: 7, look: Math.PI / 2 },
+  { name: 'kulkas', x: -20.6, z: 18, front: [-20.4, 15], inside: [-20.6, 21.5], peek: [-20.6, 19.9], h: 4.8, look: 0 },
 ];
 const CAMS = [ // [nama, x, z, lihatX, lihatZ]
   ['Ruang Keluarga', -18, -36, 30, -12], ['Lorong', -18, -47, 80, -47], ['Kamar', 1, 2, 15, 18],
@@ -252,7 +263,7 @@ function startNight() {
   lock();
 }
 
-const culling = createCulling(renderer, scene, house, [...leaves, ...vents.covers.flat()]);
+const culling = createCulling(renderer, scene, house, [...leaves, ...vents.covers.flat(), ...furniture.pivots('lemari'), ...furniture.pivots('kulkas'), ...furniture.solids]);
 // Pass bayangan dijalankan terpisah (kamera buta) supaya occlusion culling tidak menghapus pembuat bayangan.
 const blind = new THREE.PerspectiveCamera(1, 1, .1, .2), tiny = new THREE.WebGLRenderTarget(1, 1);
 blind.position.y = -500;
@@ -417,7 +428,7 @@ function updateBreath(dt) {
   const before = air;
   air = THREE.MathUtils.clamp(air + dt / (hiding ? -HOLD : RECOVER), 0, 1);
   $('choke').style.opacity = THREE.MathUtils.clamp((.65 - air) / .55, 0, 1);
-  if (!hiding) return;
+  if (!hiding || moving) return;
   if (before >= .45 && air < .45) say('Sesak… napasmu hampir habis.', 3);
   if (air < .65 && (breathT -= dt) <= 0) {
     breathT = .8 + air * 2.5; // makin sesak, makin cepat
@@ -432,22 +443,79 @@ function updateBreath(dt) {
 
 function setHiding(value) {
   hiding = value;
-  $('blanket').toggleAttribute('hidden', !value);
+  if (!value) $('blanket').setAttribute('hidden', '');
+}
+
+// Geser kamera ke titik, tinggi, dan arah tertentu. dip = merunduk sesaat di tengah jalan.
+function glide(sec, [x, z], h, look, dip = 0) {
+  const x0 = pos.x, z0 = pos.z, h0 = hiding.height, yaw0 = yaw, pitch0 = pitch;
+  const turn = Math.atan2(Math.sin(look - yaw0), Math.cos(look - yaw0));
+  return tween(sec, k => {
+    const e = k * k * (3 - 2 * k);
+    pos.set(x0 + (x - x0) * e, 8.5, z0 + (z - z0) * e);
+    hiding.height = h0 + (h - h0) * e - Math.sin(Math.PI * k) * dip;
+    yaw = yaw0 + turn * e; pitch = pitch0 * (1 - e);
+  });
+}
+
+const swing = (name, from, to, sec) => {
+  sfx(to > from ? 'door_open' : 'door_close', pos, { gain: .6, through: true });
+  return tween(sec, k => {
+    furniture.setOpen(name, from + (to - from) * k * k * (3 - 2 * k));
+    lamp.shadow.needsUpdate = true;
+  });
+};
+
+async function enterHide(spot) {
+  const doored = furniture.pivots(spot.name).length > 0;
+  const face = Math.atan2(spot.front[0] - spot.inside[0], spot.front[1] - spot.inside[1]); // menghadap perabot
+  const toSpot = Math.atan2(pos.x - spot.inside[0], pos.z - spot.inside[1]);
+  moving = true;
+  await glide(.45, spot.front, doored ? 8 : 4, doored ? face : toSpot);
+  if (doored) await swing(spot.name, 0, 1, .55);
+  furniture.setInside(spot.name, true);
+  await glide(.8, spot.inside, spot.h, doored ? face : spot.look, doored ? 1.2 : 0);
+  if (doored) {
+    await glide(.35, spot.inside, spot.h, spot.look); // berbalik menghadap keluar
+    await swing(spot.name, 1, 0, .5);
+    pos.set(spot.peek[0], 8.5, spot.peek[1]); // mengintip dari celah pintu
+    furniture.setInside(spot.name, false);
+  }
+  $('blanket').removeAttribute('hidden');
+  moving = false;
+}
+
+async function exitHide() {
+  const { spot, back, look } = hiding, doored = furniture.pivots(spot.name).length > 0;
+  moving = true;
+  $('blanket').setAttribute('hidden', '');
+  if (doored) {
+    pos.set(spot.inside[0], 8.5, spot.inside[1]);
+    furniture.setInside(spot.name, true);
+    await swing(spot.name, 0, 1, .4);
+  }
+  await glide(.7, spot.front, 8.5, spot.look, doored ? 1.2 : 0);
+  furniture.setInside(spot.name, false);
+  if (doored) swing(spot.name, 1, 0, .5);
+  await glide(.3, [back.x, back.z], 8.5, look);
+  setHiding(null); hand.visible = true; height = 8.5; heightVel = 0; moving = false;
+  say('Kamu keluar.');
 }
 
 function hide(chosen) {
-  if (hiding) { pos.copy(hiding.back); setHiding(null); hand.visible = true; return say('Kamu keluar.'); }
-  const spot = chosen ?? HIDES.find(([, x, z]) => near(x, z, 4.5));
+  if (moving) return;
+  if (hiding) return exitHide();
+  const spot = chosen ?? HIDES.find(s => near(s.x, s.z, 4.5));
   if (!spot) return false;
   if (air < .35) return say('Masih ngos-ngosan. Atur napas dulu.', 2);
-  const [name, x, z, h, look] = spot;
   // Sudah keburu terlihat = ketahuan: langsung diterkam, atau dia pura-pura mencari dulu. Kalau belum, aman.
   const caught = state === 'night' && enemy.noticed(pos, crouched), drama = Math.random() < .5;
   if (caught) enemy.found(pos, drama);
   crouched = false;
-  setHiding({ back: pos.clone(), height: h });
-  pos.set(x, 8.5, z); yaw = look; pitch = 0; hand.visible = false;
-  say(caught && !drama ? 'Dia melihatmu masuk!' : `Sembunyi di ${name}.${isTouch ? '' : ' [E] keluar.'}`);
+  setHiding({ spot, back: pos.clone(), look: yaw, height }); // tinggi mulai dari posisi sekarang
+  hand.visible = false;
+  say(caught && !drama ? 'Dia melihatmu masuk!' : `Sembunyi di ${spot.name}.${isTouch ? '' : ' [E] keluar.'}`);
+  enterHide(spot);
 }
 
 function toggleCrouch() {
@@ -493,7 +561,7 @@ function interact() {
   if (state === 'thirsty' && pos.x < -2 && pos.z > 13) return drink();
   if (state !== 'night') return pickItem();
   if (pickItem()) return;
-  if (HIDES.some(([, x, z]) => near(x, z, 4.5))) return hide();
+  if (HIDES.some(s => near(s.x, s.z, 4.5))) return hide();
   if (near(FUSE.x, FUSE.z) && !power) { power = true; return say('Listrik menyala lagi.'); }
   if (near(31, 11, 8)) useComputer();
 }
@@ -527,7 +595,7 @@ function findFocus() {
   if (state === 'night') {
     if (!uvReady) targets.push({ hit: [frame, ...computerParts], glow: [frame], range: 9, key: 'E', short: 'Rakit', label: 'Pasang rangka UV', act: useComputer });
     else targets.push({ hit: computerParts, glow: computerParts, range: 9, key: 'E', short: 'CCTV', label: power ? 'Duduk & lihat CCTV' : 'Listrik mati', act: useComputer });
-    HIDES.forEach((spot, i) => targets.push({ hit: [hideNodes[i]], glow: [hideNodes[i]], range: 8, key: 'E', short: 'Sembunyi', label: `Sembunyi di ${spot[0]}`, act: () => hide(spot) }));
+    HIDES.forEach((spot, i) => targets.push({ hit: hideNodes[i], glow: hideNodes[i], range: 8, key: 'E', short: 'Sembunyi', label: `Sembunyi di ${spot.name}`, act: () => hide(spot) }));
     if (!power) targets.push({ hit: [fuse], glow: [fuse], range: 9, key: 'E', short: 'Sekring', label: 'Nyalakan sekring', act: () => { power = true; say('Listrik menyala lagi.'); } });
   }
   return focus.pick(targets, [fuse, ...(frame.visible ? [frame] : []), ...items.list.filter(i => i !== items.held).map(i => i.group)])
@@ -654,7 +722,7 @@ function touchContext() {
   if (grille) return act('Merangkak', () => useVent(grille));
   if (state === 'thirsty') return pos.x < -2 && pos.z > 13 ? act('Minum', drink) : c;
   if (state !== 'night') return c;
-  const spot = HIDES.find(([, x, z]) => near(x, z, 4.5));
+  const spot = HIDES.find(s => near(s.x, s.z, 4.5));
   if (spot) return act('Sembunyi', () => hide(spot));
   if (!power && near(FUSE.x, FUSE.z)) return act('Sekring', () => { power = true; say('Listrik menyala lagi.'); });
   if (near(31, 11, 8) && facing(27, 11.4) > .4) return act(uvReady ? 'CCTV' : 'Rakit', useComputer);
@@ -704,7 +772,7 @@ function resetNight() {
   flashes = 2; flashT = charge = noise = subT = shake = quake = sit = 0; flashHit = false;
   air = 1; breathT = 0; stopHiss(); $('choke').style.opacity = 0;
   clock = 120; power = true; uvReady = lit = crouched = false; frame.visible = true;
-  cam = -1; hiding = vent = null; setHiding(null);
+  cam = -1; hiding = vent = null; moving = false; setHiding(null); furniture.reset();
   height = 8.5; heightVel = bobPhase = bobAmp = tilt = strafe = walk = 0; eyeY = -5; roll = .5;
   voice = null; tv.visible = false; bottle.visible = false; hand.visible = true;
   scareLight.intensity = 0; $('dot').hidden = false; $('hud').textContent = $('sub').textContent = '';
@@ -728,6 +796,8 @@ function scareDir(from) {
 }
 function jumpscare() {
   touch?.update({});
+  tweens.length = 0; moving = false; // animasi sembunyi dibatalkan
+  if (hiding) { furniture.setInside(hiding.spot.name, false); furniture.setOpen(hiding.spot.name, 1); }
   if (hiding) { pos.copy(hiding.back); setHiding(null); } // diseret keluar dari persembunyian
   hand.visible = false; items.show(false); uv.intensity = beam.intensity = 0;
   retro.setTorch(beam, 0);

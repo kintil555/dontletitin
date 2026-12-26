@@ -18,6 +18,7 @@ Game horor web (Three.js 0.186). Jalankan: `python3 -m http.server`, lalu buka h
 - `js/cull.js`: occlusion culling (occlusion query GPU)
 - `js/touch.js`: kontrol HP (joystick nipplejs, tombol kontekstual, geser pintu)
 - `js/light.js`: membatasi lampu ke ruang komputer
+- `js/furniture.js`: pintu lemari dan kulkas untuk animasi sembunyi
 - `js/door.js`: pintu berfisika (tahan klik kiri, dorong dengan mouse, mundur untuk menutup)
 - `js/world.js`: tabrakan, pintu, pathfinding
 - `js/rig.js`: pose tambahan animatronik (lari, waspada, dobrak, jumpscare)
