@@ -131,7 +131,7 @@ function initAudio() {
 }
 const sfx = (name, at, opts) => audio.play(name, at, opts);
 
-let shake = 0, scare = null, aimT = 0, voice = null;
+let shake = 0, scare = null, aimT = 0, voice = null, buzz = null;
 const HOLD = 22, RECOVER = 10; // detik: kuat menahan napas di persembunyian, pulih penuh di luar
 let air = 1, breathT = 0;
 const TV_AT = { x: 34, z: -36 }, TV_NOISE = 5, TV_GAP = [45, 90]; // detik; jeda minimum mencegah desis beruntun
@@ -514,11 +514,15 @@ function findFocus() {
 }
 
 function setCam(i) {
+  if (i >= 0 && i === cam) return; // kamera yang sama: bukan perpindahan
   cam = i;
   doorSys.release();
   hand.visible = i < 0;
   $('dot').hidden = i >= 0;
-  if (i >= 0) return monitor.show(`CAM ${i + 1} ${CAMS[i][0].toUpperCase()}`);
+  if (i < 0) return;
+  buzz?.stop();
+  buzz = sfx('distortion', null, { gain: .7 });
+  monitor.show(`CAM ${i + 1} ${CAMS[i][0].toUpperCase()}`);
 }
 
 function toggleLight() {

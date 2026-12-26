@@ -1,7 +1,7 @@
 // Audio 3D: volume dan arah mengikuti jarak (HRTF), suara di balik dinding atau pintu tertutup teredam.
 import { sight } from './world.js';
 
-const FILES = ['door_open', 'door_close', 'walk', 'jumpscare', 'alert', 'tv'];
+const FILES = ['door_open', 'door_close', 'walk', 'jumpscare', 'alert', 'tv', 'distortion'];
 
 export function createAudio(volume) {
   const ac = new AudioContext(), master = ac.createGain(), sounds = {}, live = new Set();
