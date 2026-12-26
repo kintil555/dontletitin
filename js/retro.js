@@ -16,10 +16,9 @@ export function createRetro(renderer) {
       // Kurva filmik ACES (pendekatan Narkowicz): kontras seperti kamera, highlight melandai halus.
       vec3 aces(vec3 x) { return clamp(x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14), 0., 1.); }
       void main() {
-        // Layar cembung: distorsi barel seperti tabung CRT, tepi di luar layar jadi hitam.
+        // Layar cembung: distorsi barel seperti tabung CRT, diperbesar pas sampai sudut supaya tanpa tepi hitam.
         vec2 p = vUv * 2. - 1.;
-        p *= 1. + curve * p.yx * p.yx;
-        if (max(abs(p.x), abs(p.y)) > 1.) { gl_FragColor = vec4(0., 0., 0., 1.); return; }
+        p *= (1. + curve * p.yx * p.yx) / (1. + curve);
         vec2 uv = p * .5 + .5;
         vec3 c = texture2D(map, uv).rgb;
         if (glow > 0.) c += texture2D(bloom, uv).rgb * glow;

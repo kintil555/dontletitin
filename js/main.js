@@ -31,7 +31,8 @@ const handheld = createHandheld();
 confineLamp();
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(58, 1, .2, 250);
+const FOV = 50; // pandangan pemain; makin kecil makin terasa zoom
+const camera = new THREE.PerspectiveCamera(FOV, 1, .2, 250);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 // Lampu jumpscare: intensitas 0 supaya shader tidak dikompilasi ulang saat menyala.
@@ -730,7 +731,7 @@ function updateScare(dt) {
   enemy.scare(dt, eyePos, dir);
   camera.position.set(eyePos.x + (Math.random() - .5) * k, eyePos.y + (Math.random() - .5) * k, eyePos.z + (Math.random() - .5) * k);
   camera.rotation.set((Math.random() - .5) * .05, Math.atan2(-dir.x, -dir.z) + (Math.random() - .5) * .05, (Math.random() - .5) * .16);
-  camera.fov = 58 - 14 * Math.min(1, t / .16) + Math.sin(t * 40) * 2;
+  camera.fov = FOV - 10 * Math.min(1, t / .16) + Math.sin(t * 40) * 2;
   camera.updateProjectionMatrix();
   const strobe = Math.sin(t * 47) > -.2;
   scareLight.color.set(strobe ? 0xfff2e0 : 0xff1010);
@@ -848,7 +849,7 @@ renderer.setAnimationLoop(t => {
   if (!paused) sit = THREE.MathUtils.damp(sit, cam >= 0 ? 1 : 0, 5, dt);
   if (cam < 0 && sit < .02) { sit = 0; monitor.hide(); }
   beam.intensity = lit && cam < 0 && !hiding && !vent && state !== 'cutscene' ? 3 : 0;
-  const fov = THREE.MathUtils.lerp(58, monitor.fov(camera.aspect), sit * sit);
+  const fov = THREE.MathUtils.lerp(FOV, monitor.fov(camera.aspect), sit * sit);
   if (Math.abs(camera.fov - fov) > .01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (cam >= 0 && !paused && !isTouch) $('hud').textContent += `\n[1–6] ganti kamera · [E] berdiri`;
   {
