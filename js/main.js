@@ -12,6 +12,8 @@ import { createDoors } from './door.js';
 import { createItems } from './items.js';
 import { createAudio } from './audio.js';
 import { createHandheld } from './handheld.js';
+import { createDebug } from './debug.js';
+import { FILTER_DEFAULT } from './filter.js';
 import { createMonitor } from './monitor.js';
 import { createTV } from './tv.js';
 import { createFocus } from './focus.js';
@@ -336,6 +338,22 @@ addEventListener('mousedown', e => {
 });
 addEventListener('mouseup', e => { if (!e.button) doorSys.release(); });
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !paused) setPause(true); });
+// Panel debug: permainan dijeda tanpa layar jeda, jadi hasil filter terlihat langsung.
+settings.fx = { ...FILTER_DEFAULT, ...settings.fx };
+retro.setFilter(settings.fx);
+let debugPaused = false;
+const debug = createDebug({
+  values: settings.fx,
+  onChange(values) { retro.setFilter(values); save(); },
+  onToggle(open) {
+    if (open) {
+      debugPaused = !paused && playing();
+      if (debugPaused) setPause(true);
+      $('pause').hidden = true;
+    } else if (debugPaused && paused) setPause(false);
+    else $('pause').hidden = !paused;
+  },
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPause(true); });
 
 // Animasi berbasis waktu yang ikut berhenti saat jeda
@@ -575,7 +593,7 @@ function tryStun() {
 }
 
 function press(code, key = '') {
-  if (code === 'Escape' || code === 'KeyP') return setPause(!paused);
+  if (code === 'Escape' || code === 'KeyP') return debug.open ? debug.toggle() : setPause(!paused);
   if (paused || !playing()) return;
   if (code === 'KeyE') interact();
   if (code === 'KeyF') flash();

@@ -3,7 +3,7 @@ const KEY = 'dontletitin';
 const $ = id => document.getElementById(id);
 export const isTouch = matchMedia('(pointer: coarse)').matches;
 
-export const settings = { sens: 1, handheld: 1, volume: .8, light: !isTouch, diff: 'normal', night: false };
+export const settings = { sens: 1, handheld: 1, volume: .8, light: !isTouch, diff: 'normal', night: false, fx: {} };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY))); } catch {}
 export const save = () => { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch {} };
 

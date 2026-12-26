@@ -1,11 +1,12 @@
 // Gaya PS1: resolusi rendah, vertex goyang, tekstur JPEG kecil, posterize + dither tipis.
 import * as THREE from 'three';
 import { createFx } from './fx.js';
+import { createFilter } from './filter.js';
 
 const HEIGHT = 360;
 
 export function createRetro(renderer) {
-  const fx = createFx(renderer);
+  const fx = createFx(renderer), filter = createFilter(fx.draw);
   const material = new THREE.ShaderMaterial({
     uniforms: { map: { value: null }, bloom: { value: null }, glow: { value: 0 }, levels: { value: 16 }, curve: { value: new THREE.Vector2(.045, .07) }, ir: { value: 0 }, time: { value: 0 }, mask: { value: null }, outline: { value: 0 }, texel: { value: new THREE.Vector2() } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
@@ -60,10 +61,12 @@ export function createRetro(renderer) {
       renderer.setSize(w, HEIGHT, false);
       fx.resize(w, HEIGHT);
       mask.setSize(w, HEIGHT); material.uniforms.texel.value.set(1 / w, 1 / HEIGHT);
+      filter.resize(w, HEIGHT);
       Object.assign(renderer.domElement.style, { width: `${width}px`, height: `${height}px` });
     },
     setIR(on) { material.uniforms.ir.value = on ? 1 : 0; },
     setEffects(on) { fx.setEnabled(on); },
+    setFilter(values) { filter.set(values); },
     setCulling(c) { culling = c; },
     // Objek yang diberi garis tepi (dirender sebagai siluet di layer 1).
     setOutline(nodes) { mark(marked, false); marked = nodes; mark(marked, true); },
@@ -83,7 +86,7 @@ export function createRetro(renderer) {
         renderer.setRenderTarget(mask); renderer.clear(); renderer.render(scene, camera);
         camera.layers.mask = layers; scene.overrideMaterial = null;
       }
-      fx.draw(material, null);
+      filter.render(material);
     },
   };
 }
