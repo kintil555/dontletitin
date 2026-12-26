@@ -5,7 +5,7 @@ import { free, sight, doors, inDoor } from './world.js';
 import { createEnemy } from './enemy.js';
 import { settings, save, LEVELS, initAmbience, initMenu, isTouch } from './extra.js';
 import { createTouch } from './touch.js';
-import { createRetro, ps1, retroTextures } from './retro.js';
+import { createRetro } from './retro.js';
 import { confineLamp } from './light.js';
 import { createVents, VENTS } from './vent.js';
 import { createDoors } from './door.js';
@@ -13,8 +13,7 @@ import { createItems } from './items.js';
 import { createAudio } from './audio.js';
 import { createHandheld } from './handheld.js';
 import { createCookie } from './cookie.js';
-import { createDebug } from './debug.js';
-import { FILTER_DEFAULT } from './filter.js';
+import { createGlass } from './glass.js';
 import { createMonitor } from './monitor.js';
 import { createTV } from './tv.js';
 import { createFocus } from './focus.js';
@@ -60,10 +59,15 @@ const uv = new THREE.SpotLight(0x7a2bff, 0, 40, .5, .4, 1);
 uv.position.set(.5, -.5, 0); uv.target.position.set(0, 0, -10);
 camera.add(uv, uv.target);
 // Senter biasa (putih); sinar UV baru ada setelah rangka UV dirakit.
-const beam = new THREE.SpotLight(0xfff0d8, 0, 80, .42, .2, .3); // decay kecil: redup tapi menjangkau jauh
+const beam = new THREE.SpotLight(0xfff0d8, 0, 80, .42, .35, 1); // pelemahan mendekati cahaya asli
 beam.map = uv.map = createCookie(); // pola sorot senter; tepinya dibentuk tekstur, jadi penumbra kecil
 beam.position.set(.5, -.5, 0); beam.target.position.set(0, 0, -10);
 camera.add(beam, beam.target);
+// Senter berbayangan hanya di komputer (HP terlalu berat).
+if (!isTouch) {
+  beam.castShadow = true; beam.shadow.mapSize.set(1024, 1024); beam.shadow.bias = -.0004; beam.shadow.normalBias = .05;
+  beam.shadow.camera.near = .6; beam.shadow.autoUpdate = false; beam.shadow.needsUpdate = true;
+}
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const load = n => loader.loadAsync(`assets/${n}.glb`);
@@ -174,8 +178,11 @@ const doorSys = createDoors(house, {
 });
 const doorAt = d => ({ x: (d.box[0] + d.box[1]) / 2, z: (d.box[2] + d.box[3]) / 2 });
 const doorDist = d => Math.hypot(pos.x - doorAt(d).x, pos.z - doorAt(d).z);
-await Promise.all([house, bonnie, torch, fusebox].map(m => retroTextures(m).catch(e => console.warn('Tekstur retro dilewati:', e))));
-// Dibuat setelah tekstur retro supaya barang ikut diproses sebagai bagian rumah.
+// Tekstur tetap tajam saat dilihat miring.
+for (const model of [house, bonnie, torch, fusebox]) model.traverse(o => {
+  for (const m of [o.material ?? []].flat()) for (const v of Object.values(m)) if (v?.isTexture) v.anisotropy = 8;
+});
+bonnie.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
 const items = createItems(house, scene, {
   onImpact(p, first) {
     lamp.shadow.needsUpdate = true;
@@ -185,8 +192,6 @@ const items = createItems(house, scene, {
 });
 const monitor = createMonitor(renderer, scene, house);
 const tv = createTV(house, scene);
-// Vertex goyang hanya untuk animatronik: pada rumah, snapping merusak depth dan membuat poligon berkedip.
-ps1(bonnie);
 
 const focus = createFocus({ house, camera, retro });
 const node = name => house.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(name));
@@ -257,6 +262,7 @@ function updateShadows() {
   renderer.render(scene, blind);
 }
 retro.setCulling(culling);
+const glass = createGlass(scene, house);
 
 // Semua pekerjaan berat (BVH, upload tekstur/geometri, kompilasi shader) selesai di layar judul.
 async function warmUp() {
@@ -302,6 +308,7 @@ async function warmUp() {
   monitor.hide(); tv.visible = false; enemy.show(false);
   for (const o of hidden) o.visible = false;
   for (const o of culled) o.frustumCulled = true;
+  glass.capture(renderer);
   retro.setCulling(culling);
   lamp.shadow.needsUpdate = true;
 }
@@ -340,22 +347,6 @@ addEventListener('mousedown', e => {
 });
 addEventListener('mouseup', e => { if (!e.button) doorSys.release(); });
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !paused) setPause(true); });
-// Panel debug: permainan dijeda tanpa layar jeda, jadi hasil filter terlihat langsung.
-settings.fx = { ...FILTER_DEFAULT, ...settings.fx };
-retro.setFilter(settings.fx);
-let debugPaused = false;
-const debug = createDebug({
-  values: settings.fx,
-  onChange(values) { retro.setFilter(values); save(); },
-  onToggle(open) {
-    if (open) {
-      debugPaused = !paused && playing();
-      if (debugPaused) setPause(true);
-      $('pause').hidden = true;
-    } else if (debugPaused && paused) setPause(false);
-    else $('pause').hidden = !paused;
-  },
-});
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPause(true); });
 
 // Animasi berbasis waktu yang ikut berhenti saat jeda
@@ -595,7 +586,7 @@ function tryStun() {
 }
 
 function press(code, key = '') {
-  if (code === 'Escape' || code === 'KeyP') return debug.open ? debug.toggle() : setPause(!paused);
+  if (code === 'Escape' || code === 'KeyP') return setPause(!paused);
   if (paused || !playing()) return;
   if (code === 'KeyE') interact();
   if (code === 'KeyF') flash();
@@ -851,7 +842,7 @@ function update(dt) {
 const clockT = new THREE.Timer();
 renderer.setAnimationLoop(t => {
   clockT.update(t);
-  const dt = Math.min(.05, clockT.getDelta());
+  const dt = THREE.MathUtils.clamp(clockT.getDelta(), 0, .05); // delta pertama bisa negatif setelah loading lama
   update(dt);
   if (scare) return updateScare(dt);
   if (state === 'end') return;
@@ -868,7 +859,7 @@ renderer.setAnimationLoop(t => {
   // Duduk/berdiri halus; monitor tetap menyala sampai kamera benar-benar menjauh.
   if (!paused) sit = THREE.MathUtils.damp(sit, cam >= 0 ? 1 : 0, 5, dt);
   if (cam < 0 && sit < .02) { sit = 0; monitor.hide(); }
-  beam.intensity = lit && cam < 0 && !hiding && !vent && state !== 'cutscene' ? 1.8 : 0;
+  beam.intensity = lit && cam < 0 && !hiding && !vent && state !== 'cutscene' ? 8 : 0;
   const fov = THREE.MathUtils.lerp(FOV, monitor.fov(camera.aspect), sit * sit);
   if (Math.abs(camera.fov - fov) > .01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (cam >= 0 && !paused && !isTouch) $('hud').textContent += `\n[1–6] ganti kamera · [E] berdiri`;
@@ -927,8 +918,10 @@ renderer.setAnimationLoop(t => {
   }
   retro.setEffects(settings.light);
   updateShadows();
+  glass.update(camera, uv.intensity ? uv : beam);
+  beam.shadow.needsUpdate = beam.intensity > 0;
   retro.setLamp(lamp);
-  retro.setTorch(uv.intensity ? uv : beam, uv.intensity ? .001 : .0035);
+  retro.setTorch(uv.intensity ? uv : beam, uv.intensity ? .001 : .0012);
   retro.render(scene, camera);
   focus.place();
   touch?.update(touchContext());

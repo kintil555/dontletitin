@@ -1,7 +1,7 @@
-// Filter layar: blur lembut, blur horizontal, lalu unsharp mask. Semua radius dalam piksel render (360p).
+// Filter layar: blur lembut, blur horizontal, lalu unsharp mask. Radius ditulis dalam piksel 360p lalu diskalakan.
 import * as THREE from 'three';
 
-export const FILTER_DEFAULT = { blur: .5, hblur: .8, sharp: .8, radius: 2 };
+const FILTER = { blur: .35, hblur: .7, sharp: 1.95, radius: 3.25 };
 
 const vertexShader = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 
@@ -31,8 +31,9 @@ const UNSHARP = `uniform sampler2D map; uniform vec2 texel; uniform float amount
   }`;
 
 export function createFilter(draw) {
-  const rt = () => new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
-  const a = rt(), b = rt(), texel = new THREE.Vector2(), values = { ...FILTER_DEFAULT };
+  const rt = () => new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, type: THREE.HalfFloatType });
+  const a = rt(), b = rt(), texel = new THREE.Vector2();
+  let scale = 1;
   const pass = (fragmentShader, uniforms) =>
     new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false });
   const gauss = pass(GAUSS, { map: { value: null }, dir: { value: new THREE.Vector2() }, sigma: { value: 0 } });
@@ -43,18 +44,16 @@ export function createFilter(draw) {
     draw(gauss, to);
   };
   return {
-    set(next) { Object.assign(values, next); },
-    resize(w, h) { a.setSize(w, h); b.setSize(w, h); texel.set(1 / w, 1 / h); },
+    resize(w, h) { scale = h / 360; a.setSize(w, h); b.setSize(w, h); texel.set(1 / w, 1 / h); },
     // Menggambar material ke layar lewat rantai filter.
     render(material) {
-      const { blur: soft, hblur, sharp, radius } = values;
-      if (!soft && !hblur && !sharp) return draw(material, null);
+      const { sharp } = FILTER, soft = FILTER.blur * scale, hblur = FILTER.hblur * scale;
       draw(material, a);
       blur(a, b, texel.x, 0, soft + hblur);
       blur(b, a, 0, texel.y, soft);
       unsharp.uniforms.map.value = a.texture;
       unsharp.uniforms.amount.value = sharp;
-      unsharp.uniforms.radius.value = radius;
+      unsharp.uniforms.radius.value = FILTER.radius * scale;
       draw(unsharp, null);
     },
   };

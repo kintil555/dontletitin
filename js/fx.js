@@ -136,7 +136,7 @@ const BLUR = `uniform sampler2D map; uniform vec2 dir; varying vec2 vUv;
 
 export function createFx(renderer) {
   const rt = (options = {}) => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, ...options });
-  const scene = rt({ depthBuffer: true, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
+  const scene = rt({ depthBuffer: true, samples: 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
   const ao = rt(), lit = rt(), bloomA = rt(), bloomB = rt();
   const shared = {
     tDepth: { value: scene.depthTexture }, proj: { value: new THREE.Matrix4() }, invProj: { value: new THREE.Matrix4() },
@@ -162,7 +162,7 @@ export function createFx(renderer) {
     u.map.value = from.texture; u.dir.value.set(x, y);
     draw(blurPass, to);
   };
-  let enabled = true;
+  let enabled = true, spread = 1;
   return {
     draw,
     setEnabled(on) { enabled = on; },
@@ -182,6 +182,7 @@ export function createFx(renderer) {
       scene.setSize(w, h); ao.setSize(w, h); lit.setSize(w, h);
       bloomA.setSize(Math.ceil(w / 4), Math.ceil(h / 4)); bloomB.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
       shared.texel.value.set(1 / w, 1 / h);
+      spread = h / 360;
     },
     // Mengembalikan tekstur warna akhir dan tekstur bloom.
     render(world, camera, culling) {
@@ -195,7 +196,7 @@ export function createFx(renderer) {
       lightPass.uniforms.camWorld.value.copy(camera.matrixWorld);
       draw(aoPass, ao);
       draw(lightPass, lit);
-      const x = 1 / bloomA.width, y = 1 / bloomA.height;
+      const x = spread / bloomA.width, y = spread / bloomA.height;
       draw(brightPass, bloomA);
       blur(bloomA, bloomB, x, 0);
       blur(bloomB, bloomA, 0, y);
